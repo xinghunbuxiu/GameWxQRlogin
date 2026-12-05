@@ -13,6 +13,7 @@ import {
   listHistory,
   recordVisit,
   removeBookmark,
+  sanitizeHistoryUrl,
   siteProfileId,
 } from "./storage";
 import type { BrowserBookmark, BrowserHistoryEntry } from "./types";
@@ -102,7 +103,7 @@ export default function BrowserPanel() {
         .then(label => {
           setWindowLabel(label);
           setSiteWindowLabels(current => current.includes(label) ? current : [...current, label]);
-          setAddress(target.url);
+          setAddress(sanitizeHistoryUrl(target.url));
           setMessage("已在独立窗口中打开网页弹窗，并沿用来源网站的会话配置档。");
         })
         .catch(error => setMessage("打开网页弹窗失败：" + String(error)));
@@ -138,7 +139,7 @@ export default function BrowserPanel() {
       setWindowLabel(label);
       setSiteWindowLabels([label]);
       setProfileOrigin(new URL(target.url).origin);
-      setAddress(target.url);
+      setAddress(sanitizeHistoryUrl(target.url));
       const profileId = siteProfileId(target.url);
       recordVisit({ title: new URL(target.url).hostname, url: target.url, profileId });
       setHistory(listHistory());
