@@ -7,8 +7,8 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{atomic::{AtomicU64, Ordering}, Mutex},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    sync::{atomic::{AtomicU64, Ordering}, Mutex, OnceLock},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{Emitter, Manager, State};
 use wait_timeout::ChildExt;
@@ -193,6 +193,118 @@ fn browser_profile_id(origin: &str) -> [u8; 16] {
     profile
 }
 
+#[derive(Clone)]
+struct PendingBrowserOAuth {
+    state: String,
+    redirect_uri: url::Url,
+    created_at: Instant,
+}
+
+static PENDING_BROWSER_OAUTH: OnceLock<Mutex<HashMap<String, PendingBrowserOAuth>>> = OnceLock::new();
+
+fn pending_browser_oauth() -> &'static Mutex<HashMap<String, PendingBrowserOAuth>> {
+    PENDING_BROWSER_OAUTH.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn single_query_value<'a>(url: &'a url::Url, key: &str) -> Option<String> {
+    let values: Vec<String> = url.query_pairs()
+        .filter(|(name, _)| name == key)
+        .map(|(_, value)| value.into_owned())
+        .collect();
+    if values.len() == 1 { values.into_iter().next() } else { None }
+}
+
+fn constant_time_eq(left: &str, right: &str) -> bool {
+    if left.len() != right.len() { return false; }
+    left.as_bytes().iter().zip(right.as_bytes())
+        .fold(0_u8, |difference, (a, b)| difference | (a ^ b)) == 0
+}
+
+fn redirect_target_matches(expected: &url::Url, actual: &url::Url) -> bool {
+    if expected.scheme() != "https"
+        || actual.scheme() != "https"
+        || expected.origin() != actual.origin()
+        || expected.path() != actual.path()
+        || !expected.username().is_empty()
+        || expected.password().is_some()
+        || !actual.username().is_empty()
+        || actual.password().is_some()
+        || actual.fragment().is_some()
+    {
+        return false;
+    }
+
+    expected.query_pairs().all(|(key, value)| {
+        let matches: Vec<String> = actual.query_pairs()
+            .filter(|(actual_key, actual_value)| actual_key == key && actual_value == value)
+            .map(|(_, actual_value)| actual_value.into_owned())
+            .collect();
+        matches.len() == 1
+    })
+}
+
+/// Observes website-owned authorization-code navigation without exposing code/state
+/// to the React layer. The website still receives its own callback and exchanges code.
+fn inspect_browser_oauth_navigation(label: &str, target: &url::Url) -> Option<&'static str> {
+    let mut pending = pending_browser_oauth().lock().ok()?;
+
+    if let Some(current) = pending.get(label) {
+        let expired = current.created_at.elapsed() > Duration::from_secs(600);
+        if expired {
+            let redirect_matches = redirect_target_matches(&current.redirect_uri, target);
+            if redirect_matches {
+                pending.remove(label);
+                return Some("expired");
+            }
+            pending.remove(label);
+        } else if redirect_target_matches(&current.redirect_uri, target) {
+            let current = pending.remove(label)?;
+            let callback_state = single_query_value(target, "state");
+            if !callback_state.as_deref().is_some_and(|value| constant_time_eq(&current.state, value)) {
+                return Some("state_mismatch");
+            }
+            if single_query_value(target, "error").is_some() {
+                return Some("provider_error");
+            }
+            if single_query_value(target, "code").is_none() {
+                return Some("missing_code");
+            }
+            return Some("validated");
+        }
+    }
+
+    if target.scheme() != "https"
+        || single_query_value(target, "response_type").as_deref() != Some("code")
+    {
+        return None;
+    }
+
+    let state = single_query_value(target, "state")?;
+    if state.is_empty() || state.len() > 512 { return None; }
+    let redirect_value = single_query_value(target, "redirect_uri")?;
+    let redirect_uri = url::Url::parse(&redirect_value).ok()?;
+    if redirect_uri.scheme() != "https"
+        || !redirect_uri.username().is_empty()
+        || redirect_uri.password().is_some()
+        || redirect_uri.fragment().is_some()
+    {
+        return None;
+    }
+
+    pending.insert(label.to_string(), PendingBrowserOAuth {
+        state,
+        redirect_uri,
+        created_at: Instant::now(),
+    });
+    Some("authorization_started")
+}
+
+fn clear_browser_oauth(label: &str) {
+    if let Ok(mut pending) = pending_browser_oauth().lock() {
+        pending.remove(label);
+    }
+}
+
 fn browser_window_label(profile: &[u8; 16]) -> String {
     let mut label = String::from("gamepilot-web-");
     for byte in profile.iter().take(8) {
@@ -263,6 +375,17 @@ fn browser_window_builder<'a>(
             let event_label = label.to_string();
             move |target| {
                 if target.scheme() == "http" || target.scheme() == "https" {
+                    if let Some(status) = inspect_browser_oauth_navigation(&event_label, target) {
+                        if status != "authorization_started" {
+                            let _ = event_app.emit(
+                                "gamepilot://browser-oauth-result",
+                                serde_json::json!({
+                                    "label": event_label.clone(),
+                                    "status": status
+                                }),
+                            );
+                        }
+                    }
                     true
                 } else {
                     let _ = event_app.emit(
