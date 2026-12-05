@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Bookmark, ExternalLink, Forward, Globe2, History, RefreshCw, Share2, Star, Trash2, ArrowLeft } from "lucide-react";
@@ -27,10 +27,7 @@ export default function BrowserPanel() {
   const [siteWindowLabels, setSiteWindowLabels] = useState<string[]>([]);
   const [profileOrigin, setProfileOrigin] = useState<string | null>(null);
   const [activeList, setActiveList] = useState<"bookmarks" | "history">("bookmarks");
-  useEffect(() => {
-    let disposed = false;
-    const unlisteners: Array<() => void> = [];
-    const handleExternalLink = (rawUrl: string) => {
+  const handleExternalLink = useCallback((rawUrl: string) => {
     let scheme = "";
     try { scheme = new URL(rawUrl).protocol.replace(/:$/, "").toLowerCase(); }
     catch {
@@ -48,8 +45,11 @@ export default function BrowserPanel() {
     void invoke("open_external_url", { url: rawUrl })
       .then(() => setMessage(scheme === "weixin" ? "已请求系统打开官方微信客户端。" : "已交给系统默认应用处理。"))
       .catch(error => setMessage("外部应用打开失败：" + String(error)));
-    };
+  }, []);
 
+  useEffect(() => {
+    let disposed = false;
+    const unlisteners: Array<() => void> = [];
     const attach = <T,>(eventName: string, handler: (payload: T) => void) => {
       void listen<T>(eventName, event => handler(event.payload)).then(stop => {
         if (disposed) stop();
@@ -104,7 +104,7 @@ export default function BrowserPanel() {
       disposed = true;
       unlisteners.forEach(stop => stop());
     };
-  }, [siteWindowLabels, profileOrigin]);
+  }, [siteWindowLabels, profileOrigin, handleExternalLink]);
 
   const canShare = useMemo(() => {
     try { createSharePayload("GamePilot", address); return true; } catch { return false; }
@@ -112,8 +112,12 @@ export default function BrowserPanel() {
 
   const navigate = async (raw = address) => {
     const target = classifyNavigation(raw);
-    if (target.kind !== "web") {
-      setMessage(target.kind === "blocked" ? target.reason ?? "不支持此地址。" : "此类链接需要系统外部链接适配器，当前版本暂不处理。");
+    if (target.kind === "external") {
+      handleExternalLink(target.url);
+      return;
+    }
+    if (target.kind === "blocked") {
+      setMessage(target.reason ?? "不支持此地址。");
       return;
     }
     setBusy(true);
