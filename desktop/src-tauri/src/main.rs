@@ -1180,6 +1180,79 @@ mod tests {
         assert_eq!(single_query_value(&duplicate_state, "state"), None);
     }
 
+
+    #[test]
+    fn rejects_deep_link_without_pending_state_or_with_unknown_parameters() {
+        let no_pending = url::Url::parse(
+            "gamepilot://oauth/return?state=no-pending-state&handoff=0123456789abcdef0123456789abcdef"
+        ).unwrap();
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&no_pending), None);
+
+        let label = "oauth-test-deep-link-unknown-query";
+        let authorization = url::Url::parse(
+            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=unknown-query-state"
+        ).unwrap();
+        assert_eq!(inspect_browser_oauth_navigation(label, &authorization), Some("authorization_started"));
+
+        let unknown = url::Url::parse(
+            "gamepilot://oauth/return?state=unknown-query-state&handoff=0123456789abcdef0123456789abcdef&extra=1"
+        ).unwrap();
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&unknown), None);
+
+        let duplicate_handoff = url::Url::parse(
+            "gamepilot://oauth/return?state=unknown-query-state&handoff=0123456789abcdef0123456789abcdef&handoff=abcdef0123456789abcdef0123456789"
+        ).unwrap();
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&duplicate_handoff), None);
+        super::clear_browser_oauth(label);
+    }
+
+    #[test]
+    fn rejects_deep_link_empty_oversized_ticket_and_fragment() {
+        let label = "oauth-test-deep-link-ticket-bounds";
+        let authorization = url::Url::parse(
+            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=ticket-bounds-state"
+        ).unwrap();
+        assert_eq!(inspect_browser_oauth_navigation(label, &authorization), Some("authorization_started"));
+
+        let empty_ticket = url::Url::parse(
+            "gamepilot://oauth/return?state=ticket-bounds-state&handoff="
+        ).unwrap();
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&empty_ticket), None);
+
+        let long_ticket = format!(
+            "gamepilot://oauth/return?state=ticket-bounds-state&handoff={}",
+            "a".repeat(2049)
+        );
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&url::Url::parse(&long_ticket).unwrap()), None);
+
+        let fragment = url::Url::parse(
+            "gamepilot://oauth/return?state=ticket-bounds-state&handoff=0123456789abcdef0123456789abcdef#fragment"
+        ).unwrap();
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&fragment), None);
+        super::clear_browser_oauth(label);
+    }
+
+    #[test]
+    fn expired_deep_link_attempt_is_consumed_and_reported() {
+        let label = "oauth-test-deep-link-expired";
+        {
+            let mut pending = super::pending_browser_oauth().lock().unwrap();
+            pending.insert(label.to_string(), super::PendingBrowserOAuth {
+                state: "expired-deep-link-state".to_string(),
+                redirect_uri: url::Url::parse("https://app.example.test/callback").unwrap(),
+                created_at: std::time::Instant::now() - std::time::Duration::from_secs(601),
+            });
+        }
+        let callback = url::Url::parse(
+            "gamepilot://oauth/return?state=expired-deep-link-state&handoff=0123456789abcdef0123456789abcdef"
+        ).unwrap();
+        assert_eq!(
+            super::consume_gamepilot_oauth_handoff(&callback),
+            Some((label.to_string(), "expired"))
+        );
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&callback), None);
+    }
+
 }
 
 fn main() {
