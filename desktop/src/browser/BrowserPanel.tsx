@@ -68,6 +68,17 @@ export default function BrowserPanel() {
       });
       setHistory(listHistory());
     });
+    attach<{ label: string; status: string }>("gamepilot://browser-oauth-result", payload => {
+      if (!siteWindowLabels.includes(payload.label)) return;
+      const messages: Record<string, string> = {
+        validated: "网站 OAuth 回调已通过 state 和回调地址校验；接下来由目标网站自己的后端兑换授权码并建立登录态。",
+        expired: "网站 OAuth 授权已超时，请重新发起授权。",
+        state_mismatch: "网站 OAuth 回调 state 不匹配，已拒绝本次回调。",
+        provider_error: "身份提供方返回授权错误。",
+        missing_code: "OAuth 回调缺少授权码，已拒绝本次回调。",
+      };
+      setMessage(messages[payload.status] ?? "检测到 OAuth 回调，但校验未通过。");
+    });
     attach<{ label: string; url: string }>("gamepilot://browser-external-link", payload => {
       if (!siteWindowLabels.includes(payload.label)) return;
       handleExternalLink(payload.url);
