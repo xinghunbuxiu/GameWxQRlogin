@@ -24,6 +24,7 @@ export default function BrowserPanel() {
   const [message, setMessage] = useState("输入网址，在独立原生 WebView 窗口中打开网页。");
   const [busy, setBusy] = useState(false);
   const [windowLabel, setWindowLabel] = useState<string | null>(null);
+  const [siteWindowLabels, setSiteWindowLabels] = useState<string[]>([]);
   const [profileOrigin, setProfileOrigin] = useState<string | null>(null);
   const [activeList, setActiveList] = useState<"bookmarks" | "history">("bookmarks");
   useEffect(() => {
@@ -36,7 +37,7 @@ export default function BrowserPanel() {
       });
     };
     attach<{ label: string; url: string }>("gamepilot://browser-page-load", payload => {
-      if (payload.label !== windowLabel) return;
+      if (!siteWindowLabels.includes(payload.label)) return;
       const target = classifyNavigation(payload.url);
       if (target.kind !== "web") return;
       setAddress(target.url);
@@ -69,6 +70,7 @@ export default function BrowserPanel() {
       void invoke<string>("open_browser_popup", { origin: profileOrigin, url: target.url })
         .then(label => {
           setWindowLabel(label);
+          setSiteWindowLabels(current => current.includes(label) ? current : [...current, label]);
           setAddress(target.url);
           setMessage("已在独立窗口中打开网页弹窗，并沿用来源网站的会话配置档。");
         })
@@ -82,7 +84,7 @@ export default function BrowserPanel() {
       disposed = true;
       unlisteners.forEach(stop => stop());
     };
-  }, [windowLabel, profileOrigin]);
+  }, [siteWindowLabels, profileOrigin]);
 
   const handleExternalLink = (rawUrl: string) => {
     let scheme = "";
@@ -119,6 +121,7 @@ export default function BrowserPanel() {
     try {
       const label = await invoke<string>("open_browser_url", { url: target.url });
       setWindowLabel(label);
+      setSiteWindowLabels([label]);
       setProfileOrigin(new URL(target.url).origin);
       setAddress(target.url);
       const profileId = siteProfileId(target.url);
@@ -169,6 +172,7 @@ export default function BrowserPanel() {
       clearHistoryForProfile(siteProfileId(origin));
       setHistory(listHistory());
       setWindowLabel(null);
+      setSiteWindowLabels([]);
       setProfileOrigin(null);
       setMessage(`已清除 ${origin} 的 Cookie、LocalStorage、SessionStorage、IndexedDB、缓存和 Service Worker 数据。重新访问会创建全新的会话。`);
     } catch (error) {
