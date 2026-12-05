@@ -25,7 +25,7 @@ The existing WeChat authorization callback path is out of scope and must remain 
 - Bookmark and history records.
 - Site profile metadata and stable origin keys.
 - Share payload creation.
-- OAuth hand-off state metadata (never OAuth codes or access tokens).
+- Native OAuth callback validation state held in memory only (never OAuth codes or access tokens).
 
 ### Native browser runtime adapters
 
@@ -52,8 +52,10 @@ Do not claim identical cookie behavior across engines. Document platform limitat
 ### OAuth and WeChat
 
 - Preserve the existing WeChat callback implementation.
-- OAuth state is random, short-lived, single-use, and bound to the initiating browser tab and redirect URI.
-- Validate callback scheme/host/path and state before accepting a callback.
+- Native WebView navigation observes HTTPS authorization-code requests and stores the expected HTTPS redirect URI and state in process memory, bound to the originating WebView window.
+- Validate callback origin/path, fixed redirect query parameters, state and code presence before reporting the callback as valid. Attempts expire after ten minutes and are consumed once.
+- Only a status event reaches React; the callback URL, state and authorization code are not copied into app events, logs or local storage.
+- This validates callbacks that return into the same GamePilot WebView. OS deep links/universal links and external WeChat/system-browser return are not implemented yet.
 - Never persist authorization codes, access tokens, refresh tokens, or URL fragments in browser history.
 - If a provider requires its official system-browser or app-based authorization flow, hand off to that flow and return through the registered callback; do not force the flow into an embedded WebView.
 - Third-party websites remain responsible for their own OAuth integration and cookie session.
@@ -86,7 +88,7 @@ Do not claim identical cookie behavior across engines. Document platform limitat
 | 1 | Address bar and navigation | URL validation; load/back/forward/reload; active site workspace tracking; native page-load synchronization | Implemented in code; runtime verification pending |
 | 2 | Native page rendering and JavaScript | Native Tauri WebView; no iframe; JavaScript enabled by platform engine | Implemented in code; representative-site verification pending |
 | 3 | Cookie / LocalStorage persistence | Origin-derived native profiles separate website stores; restart persistence and cross-site isolation tests | Implemented in code; Windows/macOS runtime verification pending |
-| 4 | WeChat OAuth hand-off and callback | Existing callback unchanged; in-memory HTTPS authorization-code callback validation primitives are added; native callback/deep-link integration and return-to-tab remain pending | Partially implemented |
+| 4 | Website OAuth callback observation | Native WebView validates HTTPS authorization-code callback state and redirect target; website backend exchanges its own code; external app/system-browser callback remains pending | Partially implemented |
 | 5 | Popups and external links | target=_blank requests are intercepted and confirmed; HTTP(S) popups reuse the opener profile; mailto/tel/weixin are confirmed before OS hand-off; unknown schemes blocked | Implemented in code; runtime verification pending |
 | 6 | Upload and download | Native WebView file-input chooser; downloads saved to the OS Downloads directory with sanitized filenames and completion/failure events | Downloads implemented; upload and runtime verification pending |
 | 7 | Bookmarks and history | Local persistence; credential URL sanitization; private-session support remains pending | Partially implemented |
