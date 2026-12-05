@@ -173,6 +173,64 @@ fn run_adb(adb: &Path, args: &[&str]) -> Result<String, String> {
 }
 
 
+fn parse_browser_url(value: &str) -> Result<url::Url, String> {
+    let parsed = url::Url::parse(value.trim()).map_err(|_| "网址格式无效。".to_string())?;
+    if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        return Err("浏览器仅允许打开 HTTP 或 HTTPS 网页。".to_string());
+    }
+    if parsed.host_str().is_none() {
+        return Err("网址缺少主机名。".to_string());
+    }
+    Ok(parsed)
+}
+
+#[tauri::command]
+fn open_browser_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    let parsed = parse_browser_url(&url)?;
+    if let Some(window) = app.get_webview_window("gamepilot-browser") {
+        window.navigate(parsed).map_err(|error| format!("导航失败：{error}"))?;
+        window.set_focus().map_err(|error| format!("无法聚焦浏览器窗口：{error}"))?;
+        return Ok(());
+    }
+    tauri::WebviewWindowBuilder::new(
+        &app,
+        "gamepilot-browser",
+        tauri::WebviewUrl::External(parsed),
+    )
+    .title("GamePilot Web")
+    .inner_size(1280.0, 840.0)
+    .min_inner_size(640.0, 480.0)
+    .build()
+    .map(|_| ())
+    .map_err(|error| format!("创建网页窗口失败：{error}"))
+}
+
+#[tauri::command]
+fn browser_back(app: tauri::AppHandle) -> Result<(), String> {
+    let window = app.get_webview_window("gamepilot-browser").ok_or("浏览器窗口尚未打开。")?;
+    window.eval("history.back()").map_err(|error| format!("后退失败：{error}"))
+}
+
+#[tauri::command]
+fn browser_forward(app: tauri::AppHandle) -> Result<(), String> {
+    let window = app.get_webview_window("gamepilot-browser").ok_or("浏览器窗口尚未打开。")?;
+    window.eval("history.forward()").map_err(|error| format!("前进失败：{error}"))
+}
+
+#[tauri::command]
+fn browser_reload(app: tauri::AppHandle) -> Result<(), String> {
+    let window = app.get_webview_window("gamepilot-browser").ok_or("浏览器窗口尚未打开。")?;
+    window.eval("location.reload()").map_err(|error| format!("刷新失败：{error}"))
+}
+
+#[tauri::command]
+fn close_browser_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("gamepilot-browser") {
+        window.close().map_err(|error| format!("关闭浏览器窗口失败：{error}"))?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn get_scrcpy_status(manager: State<'_, ScrcpyProcessManager>) -> ScrcpyStatus {
     let running_serials = manager.children.lock().map(|mut children| {
@@ -534,7 +592,7 @@ fn main() {
     tauri::Builder::default()
         .manage(ScrcpyProcessManager::default())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![get_adb_snapshot, get_scrcpy_status, start_scrcpy, stop_scrcpy, adb_pair, adb_connect, adb_disconnect, get_adb_device_details, launch_target_game, install_target_game, uninstall_target_game])
+        .invoke_handler(tauri::generate_handler![get_adb_snapshot, get_scrcpy_status, start_scrcpy, stop_scrcpy, adb_pair, adb_connect, adb_disconnect, get_adb_device_details, launch_target_game, install_target_game, uninstall_target_game, open_browser_url, browser_back, browser_forward, browser_reload, close_browser_window])
         .run(tauri::generate_context!())
         .expect("error while running GamePilot");
 }
