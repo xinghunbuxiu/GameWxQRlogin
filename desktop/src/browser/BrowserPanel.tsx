@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Bookmark, ExternalLink, Forward, Globe2, History, RefreshCw, Share2, Star, Trash2, ArrowLeft, MessageCircle } from "lucide-react";
+import { Bookmark, ExternalLink, Forward, Globe2, History, RefreshCw, Share2, Star, Trash2, ArrowLeft } from "lucide-react";
 import {
   addBookmark,
   classifyNavigation,
@@ -161,21 +161,6 @@ export default function BrowserPanel() {
     }
   };
 
-  const openInWeChat = async () => {
-    try {
-      const payload = createSharePayload("GamePilot 网页", address);
-      await navigator.clipboard.writeText(payload.url);
-      try {
-        await invoke("launch_wechat_client");
-        setMessage("已复制安全处理后的网页链接并启动微信。请在微信中粘贴链接，再从微信内打开。");
-      } catch (error) {
-        setMessage("网页链接已复制，但未能自动启动微信。请手动打开微信并粘贴链接：" + String(error));
-      }
-    } catch (error) {
-      setMessage("无法复制微信打开链接：" + String(error));
-    }
-  };
-
   const clearCurrentSite = async () => {
     const target = classifyNavigation(address);
     if (!profileOrigin && target.kind !== "web") {
@@ -237,7 +222,6 @@ export default function BrowserPanel() {
         </form>
         <button className="browser-icon-button" title="添加书签" onClick={bookmarkCurrent}><Star size={17}/></button>
         <button className="browser-icon-button" title="分享网页" disabled={!canShare} onClick={() => void shareCurrent()}><Share2 size={17}/></button>
-        <button className="browser-icon-button" title="复制链接并启动微信" disabled={!canShare} onClick={() => void openInWeChat()}><MessageCircle size={17}/></button>
       </div>
       <div className="browser-message"><span className="browser-status-dot"/>{message}</div>
     </div>
@@ -271,7 +255,7 @@ export default function BrowserPanel() {
           <button className="danger" disabled={busy} onClick={() => void clearAllSiteData()}>清除所有网站数据</button>
         </div>
         <div className="browser-capability-note"><b>微信网页兼容说明</b><span>GamePilot 使用 Windows WebView2 / macOS WKWebView，不是微信内置浏览器。普通 H5、网页 OAuth 和 Cookie 会话可以运行；依赖微信原生 JS Bridge（WeixinJSBridge）、微信扫码/支付/分享能力，或强制校验 MicroMessenger 的页面，必须通过真实微信客户端完成。我们不会仅伪造 User-Agent 或注入假的微信桥接对象来绕过校验，否则登录和支付可能失败或产生安全风险。</span></div>
-<span>桌面端首个网页窗口已接入。每个起始网站使用独立原生配置档（Windows WebView2 101+、macOS 14+）；网站数据清理已接入原生配置档删除接口，仍需 Windows/macOS 实机验收。微信客户端专属桥接不在桌面 WebView 内模拟。</span></div>
+</div>
       </section>
     </div>
   </div>;
