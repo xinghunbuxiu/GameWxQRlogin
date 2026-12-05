@@ -263,7 +263,7 @@ fn inspect_browser_oauth_navigation(label: &str, target: &url::Url) -> Option<&'
             if !callback_state.as_deref().is_some_and(|value| constant_time_eq(&current.state, value)) {
                 return Some("state_mismatch");
             }
-            if single_query_value(target, "error").is_some() {
+            if target.query_pairs().any(|(key, _)| key == "error") {
                 return Some("provider_error");
             }
             if single_query_value(target, "code").is_none() {
@@ -524,6 +524,7 @@ async fn clear_browser_profile(app: tauri::AppHandle, origin: String) -> Result<
     let popup_prefix = format!("gamepilot-popup-{}-", label.trim_start_matches("gamepilot-web-"));
     for (window_label, window) in app.webview_windows() {
         if window_label.starts_with(&popup_prefix) {
+            clear_browser_oauth(&window_label);
             window.close().map_err(|error| format!("关闭网站弹窗失败：{error}"))?;
         }
     }
