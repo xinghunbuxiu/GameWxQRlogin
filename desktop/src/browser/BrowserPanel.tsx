@@ -17,6 +17,7 @@ import {
   siteProfileId,
 } from "./storage";
 import type { BrowserBookmark, BrowserHistoryEntry } from "./types";
+import IntegrationSettings from "./IntegrationSettings";
 
 export default function BrowserPanel() {
   const [address, setAddress] = useState("https://example.com");
@@ -272,5 +273,6 @@ export default function BrowserPanel() {
         <div className="browser-capability-note"><b>微信网页兼容说明</b><span>GamePilot 使用 Windows WebView2 / macOS WKWebView，不是微信内置浏览器。普通 H5，以及网站允许嵌入式 WebView 的 OAuth/Cookie 会话可以运行；要求系统浏览器或真实微信授权的流程尚未接入回跳。依赖微信原生 JS Bridge（WeixinJSBridge）、微信扫码/支付/分享能力，或强制校验 MicroMessenger 的页面，必须通过真实微信客户端完成。我们不会仅伪造 User-Agent 或注入假的微信桥接对象来绕过校验，否则登录和支付可能失败或产生安全风险。</span></div>
       </section>
     </div>
+    <IntegrationSettings />
   </div>;
 }
