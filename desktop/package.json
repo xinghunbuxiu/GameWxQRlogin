@@ -7,8 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "tauri": "tauri",
-    "icons": "tauri icon src-tauri/icons/icon.png --output src-tauri/icons",
-    "test:oauth": "node --experimental-strip-types --test src/browser/oauth.test.ts"
+    "icons": "tauri icon src-tauri/icons/icon.png --output src-tauri/icons"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.0.0",
