@@ -48,8 +48,8 @@ export function normalizeWebUrl(input: string): URL {
 
 export function classifyNavigation(input: string): { kind: "web" | "external" | "blocked"; url: string; reason?: string } {
   const value = input.trim();
-  const schemeMatch = value.match(/^([a-z][a-z\\d+.-]*):/i);
-  const isHostPort = /^(?:localhost|(?:[a-z0-9-]+\\.)+[a-z0-9-]+|\\d{1,3}(?:\\.\\d{1,3}){3}):\\d+(?:\\/|$)/i.test(value);
+  const schemeMatch = value.match(/^([a-z][a-z\d+.-]*):/i);
+  const isHostPort = /^(?:localhost|(?:[a-z0-9-]+\.)+[a-z0-9-]+|\d{1,3}(?:\.\d{1,3}){3}):\d+(?:\/|$)/i.test(value);
   if (schemeMatch && !isHostPort) {
     const scheme = schemeMatch[1].toLowerCase();
     if (["mailto", "tel", "weixin"].includes(scheme)) return { kind: "external", url: value };
