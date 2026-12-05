@@ -909,7 +909,7 @@ fn adb_disconnect(address: String) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{browser_profile_id, browser_window_label, is_target_game_installed, parse_browser_url, parse_external_url, safe_download_filename, validate_adb_endpoint, TARGET_GAME_PACKAGE};
+    use super::{browser_profile_id, browser_window_label, inspect_browser_oauth_navigation, is_target_game_installed, parse_browser_url, parse_external_url, redirect_target_matches, safe_download_filename, single_query_value, validate_adb_endpoint, TARGET_GAME_PACKAGE};
 
     #[test]
     fn browser_accepts_only_http_and_https_urls() {
@@ -1006,6 +1006,48 @@ mod tests {
     fn rejects_unbracketed_ipv6() {
         assert!(validate_adb_endpoint("2001:db8::1:5555").is_err());
     }
+    #[test]
+    fn captures_and_validates_website_owned_oauth_callback_without_exposing_code() {
+        let label = "oauth-test-valid-tab";
+        let authorization = url::Url::parse(
+            "https://identity.example.test/authorize?client_id=client-a&response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback%3Ftenant%3D1&state=state-123"
+        ).unwrap();
+        assert_eq!(inspect_browser_oauth_navigation(label, &authorization), Some("authorization_started"));
+
+        let callback = url::Url::parse(
+            "https://app.example.test/callback?tenant=1&state=state-123&code=one-time-code"
+        ).unwrap();
+        assert_eq!(inspect_browser_oauth_navigation(label, &callback), Some("validated"));
+        assert_eq!(inspect_browser_oauth_navigation(label, &callback), None);
+    }
+
+    #[test]
+    fn rejects_oauth_state_mismatch_and_consumes_the_attempt() {
+        let label = "oauth-test-state-tab";
+        let authorization = url::Url::parse(
+            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=expected-state"
+        ).unwrap();
+        assert_eq!(inspect_browser_oauth_navigation(label, &authorization), Some("authorization_started"));
+
+        let callback = url::Url::parse(
+            "https://app.example.test/callback?state=attacker-state&code=one-time-code"
+        ).unwrap();
+        assert_eq!(inspect_browser_oauth_navigation(label, &callback), Some("state_mismatch"));
+        assert_eq!(inspect_browser_oauth_navigation(label, &callback), None);
+    }
+
+    #[test]
+    fn rejects_oauth_redirect_mismatch_and_duplicate_security_parameters() {
+        let expected = url::Url::parse("https://app.example.test/callback?tenant=1").unwrap();
+        let wrong_origin = url::Url::parse("https://evil.example.test/callback?tenant=1&state=x&code=y").unwrap();
+        let wrong_tenant = url::Url::parse("https://app.example.test/callback?tenant=2&state=x&code=y").unwrap();
+        assert!(!redirect_target_matches(&expected, &wrong_origin));
+        assert!(!redirect_target_matches(&expected, &wrong_tenant));
+
+        let duplicate_state = url::Url::parse("https://identity.example.test/authorize?state=a&state=b").unwrap();
+        assert_eq!(single_query_value(&duplicate_state, "state"), None);
+    }
+
 }
 
 fn main() {
