@@ -218,7 +218,7 @@ fn browser_window_builder(
     label: &str,
     url: url::Url,
     origin: &str,
-) -> tauri::webview::WebviewWindowBuilder<tauri::Wry> {
+) -> tauri::webview::WebviewWindowBuilder<'_, tauri::Wry, tauri::AppHandle> {
     let profile = browser_profile_id(origin);
     let builder = tauri::WebviewWindowBuilder::new(
         app,
