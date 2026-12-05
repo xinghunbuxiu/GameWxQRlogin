@@ -263,6 +263,96 @@ fn browser_reload(app: tauri::AppHandle, label: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn clear_browser_profile(app: tauri::AppHandle, origin: String) -> Result<(), String> {
+    let parsed = parse_browser_url(&origin)?;
+    let normalized_origin = parsed.origin().ascii_serialization();
+    let profile = browser_profile_id(&normalized_origin);
+    let label = browser_window_label(&profile);
+
+    if let Some(window) = app.get_webview_window(&label) {
+        window.close().map_err(|error| format!("关闭网站窗口失败：{error}"))?;
+    }
+
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    {
+        // WebView2 releases profile files asynchronously after the last window closes.
+        // Retry removal instead of reporting success while the profile still exists.
+        let profiles = app.fetch_profile_identifiers().await
+            .map_err(|error| format!("读取浏览器配置档失败：{error}"))?;
+        if !profiles.contains(&profile) {
+            return Ok(());
+        }
+        let mut last_error = None;
+        for attempt in 0..6 {
+            match app.remove_profile(profile).await {
+                Ok(()) => return Ok(()),
+                Err(error) => {
+                    last_error = Some(error.to_string());
+                    if attempt < 5 {
+                        std::thread::sleep(Duration::from_millis(250));
+                    }
+                }
+            }
+        }
+        return Err(format!(
+            "网站窗口已关闭，但配置档删除失败：{}。请关闭其他 GamePilot 网页窗口后重试。",
+            last_error.unwrap_or_else(|| "未知错误".to_string())
+        ));
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = app;
+        Err("当前平台不支持按网站删除独立浏览器配置档。".to_string())
+    }
+}
+
+#[tauri::command]
+async fn clear_all_browser_profiles(app: tauri::AppHandle) -> Result<usize, String> {
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    {
+        let windows = app.webview_windows();
+        for (label, window) in windows {
+            if label.starts_with("gamepilot-web-") {
+                window.close().map_err(|error| format!("关闭网页窗口失败：{error}"))?;
+            }
+        }
+
+        let profiles = app.fetch_profile_identifiers().await
+            .map_err(|error| format!("读取浏览器配置档失败：{error}"))?;
+        let mut removed = 0usize;
+        for profile in profiles {
+            let mut last_error = None;
+            for attempt in 0..6 {
+                match app.remove_profile(profile).await {
+                    Ok(()) => {
+                        removed += 1;
+                        last_error = None;
+                        break;
+                    }
+                    Err(error) => {
+                        last_error = Some(error.to_string());
+                        if attempt < 5 {
+                            std::thread::sleep(Duration::from_millis(250));
+                        }
+                    }
+                }
+            }
+            if let Some(error) = last_error {
+                return Err(format!("已删除 {removed} 个配置档，仍有配置档删除失败：{error}"));
+            }
+        }
+        Ok(removed)
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = app;
+        Err("当前平台不支持批量删除独立浏览器配置档。".to_string())
+    }
+}
+
+#[tauri::command]
 fn close_browser_window(app: tauri::AppHandle, label: String) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(&label) {
         window.close().map_err(|error| format!("关闭浏览器窗口失败：{error}"))?;
@@ -651,7 +741,7 @@ fn main() {
     tauri::Builder::default()
         .manage(ScrcpyProcessManager::default())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![get_adb_snapshot, get_scrcpy_status, start_scrcpy, stop_scrcpy, adb_pair, adb_connect, adb_disconnect, get_adb_device_details, launch_target_game, install_target_game, uninstall_target_game, open_browser_url, browser_back, browser_forward, browser_reload, close_browser_window])
+        .invoke_handler(tauri::generate_handler![get_adb_snapshot, get_scrcpy_status, start_scrcpy, stop_scrcpy, adb_pair, adb_connect, adb_disconnect, get_adb_device_details, launch_target_game, install_target_game, uninstall_target_game, open_browser_url, browser_back, browser_forward, browser_reload, clear_browser_profile, clear_all_browser_profiles, close_browser_window])
         .run(tauri::generate_context!())
         .expect("error while running GamePilot");
 }
