@@ -10,7 +10,7 @@ use std::{
     sync::Mutex,
     time::Duration,
 };
-use tauri::State;
+use tauri::{Manager, State};
 use wait_timeout::ChildExt;
 
 const TARGET_GAME_PACKAGE: &str = "com.myretirementtime.wdylsg";
