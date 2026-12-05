@@ -251,7 +251,7 @@ fn browser_window_builder(
                 let _ = event_app.emit(
                     "gamepilot://browser-popup-request",
                     serde_json::json!({
-                        "label": event_label,
+                        "label": event_label.clone(),
                         "url": popup_url.as_str()
                     }),
                 );
@@ -268,7 +268,7 @@ fn browser_window_builder(
                     let _ = event_app.emit(
                         "gamepilot://browser-external-link",
                         serde_json::json!({
-                            "label": event_label,
+                            "label": event_label.clone(),
                             "url": target.as_str()
                         }),
                     );
