@@ -155,7 +155,7 @@ export default function BrowserPanel() {
     try {
       const payload = createSharePayload("GamePilot 网页", address);
       await navigator.clipboard.writeText(payload.url);
-      setMessage("已复制安全处理后的网页链接；如果网页要求微信内置浏览器，请粘贴到微信聊天中，再从微信内打开。");
+      setMessage("已复制安全处理后的网页链接。分享内容已移除授权码、令牌等敏感参数。");
     } catch (error) {
       setMessage("分享链接不可用：" + String(error));
     }
@@ -254,7 +254,7 @@ export default function BrowserPanel() {
           <button className="secondary" disabled={busy} onClick={() => void clearCurrentSite()}>清除当前网站数据</button>
           <button className="danger" disabled={busy} onClick={() => void clearAllSiteData()}>清除所有网站数据</button>
         </div>
-        <div className="browser-capability-note"><b>微信网页兼容说明</b><span>GamePilot 使用 Windows WebView2 / macOS WKWebView，不是微信内置浏览器。普通 H5、网页 OAuth 和 Cookie 会话可以运行；依赖微信原生 JS Bridge（WeixinJSBridge）、微信扫码/支付/分享能力，或强制校验 MicroMessenger 的页面，必须通过真实微信客户端完成。我们不会仅伪造 User-Agent 或注入假的微信桥接对象来绕过校验，否则登录和支付可能失败或产生安全风险。</span></div>
+        <div className="browser-capability-note"><b>微信网页兼容说明</b><span>GamePilot 使用 Windows WebView2 / macOS WKWebView，不是微信内置浏览器。普通 H5，以及网站允许嵌入式 WebView 的 OAuth/Cookie 会话可以运行；要求系统浏览器或真实微信授权的流程尚未接入回跳。依赖微信原生 JS Bridge（WeixinJSBridge）、微信扫码/支付/分享能力，或强制校验 MicroMessenger 的页面，必须通过真实微信客户端完成。我们不会仅伪造 User-Agent 或注入假的微信桥接对象来绕过校验，否则登录和支付可能失败或产生安全风险。</span></div>
       </section>
     </div>
   </div>;
