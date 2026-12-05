@@ -47,11 +47,15 @@ export default function BrowserPanel() {
       });
       setHistory(listHistory());
     });
+    attach<{ label: string; url: string }>("gamepilot://browser-external-link", payload => {
+      if (payload.label !== windowLabel) return;
+      handleExternalLink(payload.url);
+    });
     attach<{ label: string; url: string }>("gamepilot://browser-popup-request", payload => {
       if (payload.label !== windowLabel) return;
       const target = classifyNavigation(payload.url);
       if (target.kind !== "web") {
-        setMessage("网页弹窗请求了非 HTTP(S) 地址，已拦截。");
+        handleExternalLink(payload.url);
         return;
       }
       if (!profileOrigin) {
@@ -79,6 +83,26 @@ export default function BrowserPanel() {
       unlisteners.forEach(stop => stop());
     };
   }, [windowLabel, profileOrigin]);
+
+  const handleExternalLink = (rawUrl: string) => {
+    let scheme = "";
+    try { scheme = new URL(rawUrl).protocol.replace(/:$/, "").toLowerCase(); }
+    catch {
+      setMessage("外部链接格式无效，已拦截。");
+      return;
+    }
+    if (!["mailto", "tel", "weixin"].includes(scheme)) {
+      setMessage(`已拦截不受信任的外部协议：${scheme || "unknown"}。`);
+      return;
+    }
+    if (!window.confirm(`网页请求调用系统应用（${scheme}）：\\n${rawUrl}\\n\\n是否继续？`)) {
+      setMessage("已取消外部应用跳转。");
+      return;
+    }
+    void invoke("open_external_url", { url: rawUrl })
+      .then(() => setMessage(scheme === "weixin" ? "已请求系统打开官方微信客户端。" : "已交给系统默认应用处理。"))
+      .catch(error => setMessage("外部应用打开失败：" + String(error)));
+  };
 
   const canShare = useMemo(() => {
     try { createSharePayload("GamePilot", address); return true; } catch { return false; }
