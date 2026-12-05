@@ -184,25 +184,52 @@ fn parse_browser_url(value: &str) -> Result<url::Url, String> {
     Ok(parsed)
 }
 
+fn browser_profile_id(origin: &str) -> [u8; 16] {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(origin.as_bytes());
+    let mut profile = [0_u8; 16];
+    profile.copy_from_slice(&digest[..16]);
+    profile
+}
+
+fn browser_window_label(profile: &[u8; 16]) -> String {
+    let mut label = String::from("gamepilot-web-");
+    for byte in profile.iter().take(8) {
+        label.push_str(&format!("{byte:02x}"));
+    }
+    label
+}
+
 #[tauri::command]
-fn open_browser_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
+async fn open_browser_url(app: tauri::AppHandle, url: String) -> Result<String, String> {
     let parsed = parse_browser_url(&url)?;
-    if let Some(window) = app.get_webview_window("gamepilot-browser") {
+    let origin = parsed.origin().ascii_serialization();
+    let profile = browser_profile_id(&origin);
+    let label = browser_window_label(&profile);
+    if let Some(window) = app.get_webview_window(&label) {
         window.navigate(parsed).map_err(|error| format!("导航失败：{error}"))?;
         window.set_focus().map_err(|error| format!("无法聚焦浏览器窗口：{error}"))?;
-        return Ok(());
+        return Ok(label);
     }
-    tauri::WebviewWindowBuilder::new(
+
+    let builder = tauri::WebviewWindowBuilder::new(
         &app,
-        "gamepilot-browser",
+        &label,
         tauri::WebviewUrl::External(parsed),
     )
-    .title("GamePilot Web")
+    .title(format!("GamePilot Web — {origin}"))
     .inner_size(1280.0, 840.0)
-    .min_inner_size(640.0, 480.0)
-    .build()
-    .map(|_| ())
-    .map_err(|error| format!("创建网页窗口失败：{error}"))
+    .min_inner_size(640.0, 480.0);
+
+    // Native profile isolation is supported by WebView2 and recent WebKit.
+    // Linux and Android do not implement Tauri's profile_identifier API.
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    let builder = builder.profile_identifier(profile);
+
+    builder
+        .build()
+        .map(|_| label)
+        .map_err(|error| format!("创建网页窗口失败：{error}"))
 }
 
 #[tauri::command]
