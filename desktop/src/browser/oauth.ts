@@ -97,10 +97,9 @@ export function validateOAuthCallback(
   }
 
   if (!matchesRedirectTarget(expected, actual)) return "redirect_mismatch";
-  if (actual.searchParams.has("error")) return "provider_error";
-
   const callbackState = actual.searchParams.get("state");
   if (!callbackState || !secureStringEqual(handoff.state, callbackState)) return "state_mismatch";
+  if (actual.searchParams.has("error")) return "provider_error";
   if (!actual.searchParams.get("code")) return "missing_code";
 
   return "valid";
@@ -111,6 +110,7 @@ export class OAuthHandoffRegistry {
   private readonly pendingByTab = new Map<BrowserTabId, OAuthHandoff>();
 
   begin(tabId: BrowserTabId, authorizationUrl: string, now = Date.now()): boolean {
+    this.pendingByTab.delete(tabId);
     const handoff = createOAuthHandoff(tabId, authorizationUrl, now);
     if (!handoff) return false;
     this.pendingByTab.set(tabId, handoff);
