@@ -347,8 +347,7 @@ async fn open_browser_popup(
 async fn open_browser_url(app: tauri::AppHandle, url: String) -> Result<String, String> {
     let parsed = parse_browser_url(&url)?;
     let origin = parsed.origin().ascii_serialization();
-    let profile = browser_profile_id(&origin);
-    let label = browser_window_label(&profile);
+    let label = browser_window_label(&browser_profile_id(&origin));
     if let Some(window) = app.get_webview_window(&label) {
         window.navigate(parsed).map_err(|error| format!("导航失败：{error}"))?;
         window.set_focus().map_err(|error| format!("无法聚焦浏览器窗口：{error}"))?;
