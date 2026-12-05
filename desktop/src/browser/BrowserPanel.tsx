@@ -9,6 +9,7 @@ import {
   listHistory,
   recordVisit,
   removeBookmark,
+  siteProfileId,
 } from "./storage";
 import type { BrowserBookmark, BrowserHistoryEntry } from "./types";
 
@@ -18,6 +19,7 @@ export default function BrowserPanel() {
   const [history, setHistory] = useState<BrowserHistoryEntry[]>(() => listHistory());
   const [message, setMessage] = useState("输入网址，在独立原生 WebView 窗口中打开网页。");
   const [busy, setBusy] = useState(false);
+  const [windowLabel, setWindowLabel] = useState<string | null>(null);
   const [activeList, setActiveList] = useState<"bookmarks" | "history">("bookmarks");
   const canShare = useMemo(() => {
     try { createSharePayload("GamePilot", address); return true; } catch { return false; }
@@ -32,9 +34,10 @@ export default function BrowserPanel() {
     setBusy(true);
     setMessage("正在打开网页…");
     try {
-      await invoke("open_browser_url", { url: target.url });
+      const label = await invoke<string>("open_browser_url", { url: target.url });
+      setWindowLabel(label);
       setAddress(target.url);
-      const profileId = new URL(target.url).origin;
+      const profileId = siteProfileId(target.url);
       recordVisit({ title: new URL(target.url).hostname, url: target.url, profileId });
       setHistory(listHistory());
       setMessage("网页已在 GamePilot 原生 WebView 窗口中打开。");
@@ -75,9 +78,9 @@ export default function BrowserPanel() {
   return <div className="browser-workspace">
     <div className="browser-toolbar panel">
       <div className="browser-address-row">
-        <button className="browser-icon-button" title="后退" onClick={() => void invoke("browser_back").catch(e => setMessage(String(e)))}><ArrowLeft size={17}/></button>
-        <button className="browser-icon-button" title="前进" onClick={() => void invoke("browser_forward").catch(e => setMessage(String(e)))}><Forward size={17}/></button>
-        <button className="browser-icon-button" title="刷新" onClick={() => void invoke("browser_reload").catch(e => setMessage(String(e)))}><RefreshCw size={16}/></button>
+        <button className="browser-icon-button" title="后退" disabled={!windowLabel} onClick={() => windowLabel && void invoke("browser_back", { label: windowLabel }).catch(e => setMessage(String(e)))}><ArrowLeft size={17}/></button>
+        <button className="browser-icon-button" title="前进" disabled={!windowLabel} onClick={() => windowLabel && void invoke("browser_forward", { label: windowLabel }).catch(e => setMessage(String(e)))}><Forward size={17}/></button>
+        <button className="browser-icon-button" title="刷新" disabled={!windowLabel} onClick={() => windowLabel && void invoke("browser_reload", { label: windowLabel }).catch(e => setMessage(String(e)))}><RefreshCw size={16}/></button>
         <form className="browser-address-form" onSubmit={event => { event.preventDefault(); void navigate(); }}>
           <Globe2 size={16}/>
           <input aria-label="网址" value={address} onChange={event => setAddress(event.target.value)} placeholder="输入网址，例如 https://example.com" />
