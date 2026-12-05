@@ -28,27 +28,57 @@ export default function BrowserPanel() {
   const [activeList, setActiveList] = useState<"bookmarks" | "history">("bookmarks");
   useEffect(() => {
     let disposed = false;
-    let unlisten: (() => void) | undefined;
-    void listen<{ label: string; url: string }>("gamepilot://browser-page-load", event => {
-      if (event.payload.label !== windowLabel) return;
-      const target = classifyNavigation(event.payload.url);
+    const unlisteners: Array<() => void> = [];
+    const attach = <T,>(eventName: string, handler: (payload: T) => void) => {
+      void listen<T>(eventName, event => handler(event.payload)).then(stop => {
+        if (disposed) stop();
+        else unlisteners.push(stop);
+      });
+    };
+    attach<{ label: string; url: string }>("gamepilot://browser-page-load", payload => {
+      if (payload.label !== windowLabel) return;
+      const target = classifyNavigation(payload.url);
       if (target.kind !== "web") return;
       setAddress(target.url);
       recordVisit({
         title: new URL(target.url).hostname,
         url: target.url,
-        profileId: siteProfileId(target.url),
+        profileId: siteProfileId(profileOrigin ?? target.url),
       });
       setHistory(listHistory());
-    }).then(stop => {
-      if (disposed) stop();
-      else unlisten = stop;
+    });
+    attach<{ label: string; url: string }>("gamepilot://browser-popup-request", payload => {
+      if (payload.label !== windowLabel) return;
+      const target = classifyNavigation(payload.url);
+      if (target.kind !== "web") {
+        setMessage("网页弹窗请求了非 HTTP(S) 地址，已拦截。");
+        return;
+      }
+      if (!profileOrigin) {
+        setMessage("无法确认弹窗所属网站会话，已拦截。");
+        return;
+      }
+      if (!window.confirm(`网页请求打开新窗口：\\n${target.url}\\n\\n是否在 GamePilot 新窗口中打开？`)) {
+        setMessage("已取消网页弹窗。");
+        return;
+      }
+      void invoke<string>("open_browser_popup", { origin: profileOrigin, url: target.url })
+        .then(label => {
+          setWindowLabel(label);
+          setAddress(target.url);
+          setMessage("已在独立窗口中打开网页弹窗，并沿用来源网站的会话配置档。");
+        })
+        .catch(error => setMessage("打开网页弹窗失败：" + String(error)));
+    });
+    attach<{ label: string; url: string; success: boolean; message: string; path?: string }>("gamepilot://browser-download", payload => {
+      if (payload.label !== windowLabel) return;
+      setMessage(payload.path ? `${payload.message}：${payload.path}` : payload.message);
     });
     return () => {
       disposed = true;
-      unlisten?.();
+      unlisteners.forEach(stop => stop());
     };
-  }, [windowLabel]);
+  }, [windowLabel, profileOrigin]);
 
   const canShare = useMemo(() => {
     try { createSharePayload("GamePilot", address); return true; } catch { return false; }
