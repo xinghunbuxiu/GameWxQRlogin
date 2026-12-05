@@ -30,6 +30,26 @@ export default function BrowserPanel() {
   useEffect(() => {
     let disposed = false;
     const unlisteners: Array<() => void> = [];
+    const handleExternalLink = (rawUrl: string) => {
+    let scheme = "";
+    try { scheme = new URL(rawUrl).protocol.replace(/:$/, "").toLowerCase(); }
+    catch {
+      setMessage("外部链接格式无效，已拦截。");
+      return;
+    }
+    if (!["mailto", "tel", "weixin"].includes(scheme)) {
+      setMessage(`已拦截不受信任的外部协议：${scheme || "unknown"}。`);
+      return;
+    }
+    if (!window.confirm(`网页请求调用系统应用（${scheme}）：\\n${rawUrl}\\n\\n是否继续？`)) {
+      setMessage("已取消外部应用跳转。");
+      return;
+    }
+    void invoke("open_external_url", { url: rawUrl })
+      .then(() => setMessage(scheme === "weixin" ? "已请求系统打开官方微信客户端。" : "已交给系统默认应用处理。"))
+      .catch(error => setMessage("外部应用打开失败：" + String(error)));
+    };
+
     const attach = <T,>(eventName: string, handler: (payload: T) => void) => {
       void listen<T>(eventName, event => handler(event.payload)).then(stop => {
         if (disposed) stop();
@@ -85,26 +105,6 @@ export default function BrowserPanel() {
       unlisteners.forEach(stop => stop());
     };
   }, [siteWindowLabels, profileOrigin]);
-
-  const handleExternalLink = (rawUrl: string) => {
-    let scheme = "";
-    try { scheme = new URL(rawUrl).protocol.replace(/:$/, "").toLowerCase(); }
-    catch {
-      setMessage("外部链接格式无效，已拦截。");
-      return;
-    }
-    if (!["mailto", "tel", "weixin"].includes(scheme)) {
-      setMessage(`已拦截不受信任的外部协议：${scheme || "unknown"}。`);
-      return;
-    }
-    if (!window.confirm(`网页请求调用系统应用（${scheme}）：\\n${rawUrl}\\n\\n是否继续？`)) {
-      setMessage("已取消外部应用跳转。");
-      return;
-    }
-    void invoke("open_external_url", { url: rawUrl })
-      .then(() => setMessage(scheme === "weixin" ? "已请求系统打开官方微信客户端。" : "已交给系统默认应用处理。"))
-      .catch(error => setMessage("外部应用打开失败：" + String(error)));
-  };
 
   const canShare = useMemo(() => {
     try { createSharePayload("GamePilot", address); return true; } catch { return false; }
