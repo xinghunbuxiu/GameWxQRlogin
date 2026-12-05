@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { Bookmark, ExternalLink, Forward, Globe2, History, RefreshCw, Share2, Star, Trash2, ArrowLeft } from "lucide-react";
 import {
   addBookmark,
@@ -21,6 +22,30 @@ export default function BrowserPanel() {
   const [busy, setBusy] = useState(false);
   const [windowLabel, setWindowLabel] = useState<string | null>(null);
   const [activeList, setActiveList] = useState<"bookmarks" | "history">("bookmarks");
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listen<{ label: string; url: string }>("gamepilot://browser-page-load", event => {
+      if (event.payload.label !== windowLabel) return;
+      const target = classifyNavigation(event.payload.url);
+      if (target.kind !== "web") return;
+      setAddress(target.url);
+      recordVisit({
+        title: new URL(target.url).hostname,
+        url: target.url,
+        profileId: siteProfileId(target.url),
+      });
+      setHistory(listHistory());
+    }).then(stop => {
+      if (disposed) stop();
+      else unlisten = stop;
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [windowLabel]);
+
   const canShare = useMemo(() => {
     try { createSharePayload("GamePilot", address); return true; } catch { return false; }
   }, [address]);
