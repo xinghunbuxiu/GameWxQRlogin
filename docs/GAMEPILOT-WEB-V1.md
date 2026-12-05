@@ -6,7 +6,7 @@ Status: architecture baseline accepted; implementation is in progress.
 
 GamePilot Web is a general-purpose third-party website browser inside the existing GamePilot application. V1 does not implement game automation, game-account custody, password collection, cookie export/import, or a proxy that impersonates a user's browser.
 
-The existing WeChat authorization callback path is out of scope and must remain unchanged. WeChat OAuth is an identity/authorization hand-off only. A third-party website establishes its own website session through its own supported login flow.
+The existing WeChat authorization callback path is out of scope and must remain unchanged. WeChat OAuth is an identity/authorization hand-off only. A third-party website establishes its own website session through its own supported login flow. Desktop WebView is not a WeChat client: it must not spoof the `MicroMessenger` user agent or fabricate `WeixinJSBridge` APIs. Pages that require the real WeChat container, native bridge, scan, payment, or share capabilities must be handed off to the official WeChat client or clearly report the limitation.
 
 ## Existing repository baseline
 
@@ -46,7 +46,7 @@ Do not claim identical cookie behavior across engines. Document platform limitat
 - V1 desktop profile key is the normalized starting origin (scheme + host + effective port), not a user-supplied label. The key is SHA-256-derived into a stable 16-byte native profile identifier; each origin opens/reuses its own native window. Navigation within that window remains in the same site workspace so OAuth and related-site redirects can complete.
 - Never share a website data store across different origins by default.
 - Private sessions use non-persistent stores and are not written to history.
-- Clearing a profile removes cookies, local storage, IndexedDB, cache and service-worker data where the native engine exposes those controls.
+- Clearing a profile closes its WebView and removes the native profile through Tauri 2.13 `AppHandle::remove_profile`; this deletes the profile store rather than trying to selectively mutate page storage. Windows removal may need retries after WebView2 releases profile files. The clear-all action closes every GamePilot web window and removes all profiles. History is cleared separately; bookmarks are retained.
 - Do not read, serialize, upload, or export third-party website cookies to the GamePilot cloud.
 
 ### OAuth and WeChat
@@ -86,11 +86,11 @@ Do not claim identical cookie behavior across engines. Document platform limitat
 | 1 | Address bar and navigation | URL validation; load/back/forward/reload; loading/error state; controls target the active origin window | In progress |
 | 2 | Native page rendering and JavaScript | Native WebView; no iframe; test representative modern sites | Pending |
 | 3 | Cookie / LocalStorage persistence | Same profile survives restart; different profiles do not share state | Pending |
-| 4 | WeChat OAuth hand-off and callback | Existing callback unchanged; state validation; return-to-tab | Pending |
+| 4 | WeChat OAuth hand-off and callback | Existing callback unchanged; state validation; return-to-tab; hand off real-client-only pages rather than spoofing WeChat | Pending |
 | 5 | Popups and external links | target=_blank, HTTP(S), mailto/tel and unsupported schemes handled | Pending |
 | 6 | Upload and download | Native chooser, progress, cancellation and destination validation | Pending |
 | 7 | Bookmarks and history | Local persistence; private sessions excluded; credential URL sanitization | In progress |
-| 8 | Site isolation and clearing | Per-origin native profiles on supported desktop engines; clear cookies/storage/cache/service workers | In progress |
+| 8 | Site isolation and clearing | Per-origin native profiles on supported desktop engines; delete one profile or all profiles and clear local history | Implemented in code; Windows/macOS runtime verification pending |
 | 9 | Web sharing | Native share sheet; sanitized URL/title only | Pending |
 
 ## Test matrix
@@ -115,3 +115,18 @@ Do not claim identical cookie behavior across engines. Document platform limitat
 Tauri's native profile identifier is used for Windows WebView2 Runtime 101+ and macOS 14+. Linux and Android do not support this Tauri profile API. iOS supports WebKit profile identifiers on iOS 17+ but requires a dedicated native WKWebView adapter; it is not covered by the desktop command. On unsupported desktop engines, V1 must display isolation as unavailable rather than silently claiming per-origin separation.
 
 The first implementation opens one native window per normalized starting origin. A site may navigate within that window to its identity provider or related origins and remains in the same site workspace. Opening a different origin from the GamePilot address bar creates/reuses a different profile window.
+
+## Desktop website data management
+
+- `clear_browser_profile(origin)` closes the matching origin-derived WebView window and removes its native profile. It removes cookies, local/session storage, IndexedDB, HTTP cache and service-worker data as part of the profile deletion.
+- `clear_all_browser_profiles()` closes all GamePilot web windows, enumerates native profiles with Tauri 2.13 and removes each profile. Local history and profile metadata are cleared by the UI; bookmarks are intentionally retained.
+- Windows WebView2 releases profile files asynchronously. The native command retries profile removal and reports failure rather than claiming success when deletion remains blocked.
+- This is currently implemented for Windows and macOS. Unsupported platforms return an explicit error; they do not silently claim that data was removed.
+
+## WeChat client compatibility boundary
+
+- Desktop WebView can run ordinary H5, JavaScript, cookies and website-owned OAuth redirects.
+- It is not a WeChat embedded browser and does not expose WeChat's native `WeixinJSBridge`. Changing the User-Agent alone cannot implement WeChat scan, payment, share, mini-program, or other native bridge capabilities.
+- Do not inject a fake bridge or append `MicroMessenger` to the User-Agent. Such spoofing can break login/payment flows and misrepresent the security context.
+- When a website explicitly requires the real WeChat client, use an official WeChat client hand-off where the provider supports it; otherwise show a clear limitation and allow the user to copy/open the URL in WeChat.
+- Acceptance tests must include: plain H5 inside GamePilot, website OAuth round-trip inside GamePilot, a page that checks `MicroMessenger`, and a page that calls `WeixinJSBridge`. The latter two must not be reported as supported unless launched inside the genuine WeChat client.
