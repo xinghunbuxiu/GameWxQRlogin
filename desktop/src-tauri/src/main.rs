@@ -232,7 +232,7 @@ async fn open_browser_url(app: tauri::AppHandle, url: String) -> Result<String, 
         let _ = event_app.emit(
             "gamepilot://browser-page-load",
             serde_json::json!({
-                "label": event_label,
+                "label": event_label.clone(),
                 "url": payload.url().as_str()
             }),
         );
