@@ -136,6 +136,10 @@ export function clearHistory(): void {
   window.localStorage.removeItem(HISTORY_KEY);
 }
 
+export function clearSiteProfiles(): void {
+  window.localStorage.removeItem(PROFILES_KEY);
+}
+
 export function touchSiteProfile(input: string): BrowserSiteProfile {
   const origin = normalizeWebUrl(input).origin.toLowerCase();
   const id = `origin:${origin}`;
