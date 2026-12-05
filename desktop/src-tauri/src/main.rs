@@ -233,26 +233,26 @@ async fn open_browser_url(app: tauri::AppHandle, url: String) -> Result<String, 
 }
 
 #[tauri::command]
-fn browser_back(app: tauri::AppHandle) -> Result<(), String> {
-    let window = app.get_webview_window("gamepilot-browser").ok_or("浏览器窗口尚未打开。")?;
-    window.eval("history.back()").map_err(|error| format!("后退失败：{error}"))
+fn browser_back(app: tauri::AppHandle, label: String) -> Result<(), String> {
+    let window = app.get_webview_window(&label).ok_or("浏览器窗口尚未打开。")?;
+    window.eval("history.back()").map_err(|error| format!("浏览器操作失败：{error}"))
 }
 
 #[tauri::command]
-fn browser_forward(app: tauri::AppHandle) -> Result<(), String> {
-    let window = app.get_webview_window("gamepilot-browser").ok_or("浏览器窗口尚未打开。")?;
-    window.eval("history.forward()").map_err(|error| format!("前进失败：{error}"))
+fn browser_forward(app: tauri::AppHandle, label: String) -> Result<(), String> {
+    let window = app.get_webview_window(&label).ok_or("浏览器窗口尚未打开。")?;
+    window.eval("history.forward()").map_err(|error| format!("浏览器操作失败：{error}"))
 }
 
 #[tauri::command]
-fn browser_reload(app: tauri::AppHandle) -> Result<(), String> {
-    let window = app.get_webview_window("gamepilot-browser").ok_or("浏览器窗口尚未打开。")?;
-    window.eval("location.reload()").map_err(|error| format!("刷新失败：{error}"))
+fn browser_reload(app: tauri::AppHandle, label: String) -> Result<(), String> {
+    let window = app.get_webview_window(&label).ok_or("浏览器窗口尚未打开。")?;
+    window.eval("location.reload()").map_err(|error| format!("浏览器操作失败：{error}"))
 }
 
 #[tauri::command]
-fn close_browser_window(app: tauri::AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window("gamepilot-browser") {
+fn close_browser_window(app: tauri::AppHandle, label: String) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(&label) {
         window.close().map_err(|error| format!("关闭浏览器窗口失败：{error}"))?;
     }
     Ok(())
