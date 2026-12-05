@@ -73,6 +73,8 @@ export function siteProfileId(input: string): string {
 
 export function sanitizeHistoryUrl(input: string): string {
   const url = normalizeWebUrl(input);
+  url.username = "";
+  url.password = "";
   for (const key of [...url.searchParams.keys()]) {
     if (CREDENTIAL_QUERY_KEYS.has(key.toLowerCase())) url.searchParams.delete(key);
   }
