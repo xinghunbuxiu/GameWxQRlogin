@@ -105,3 +105,16 @@ Before enabling ticket redemption:
 ## Current implementation status
 
 The current GamePilot desktop integration registry only stores local endpoint configuration. The deep-link receiver validates and discards the opaque ticket. Native HTTPS ticket redemption, native challenge POST, native cookie-store installation, server-backed session verification and actual website session establishment are not implemented. This document records the preferred architecture and a security gate; it is not a feature-completion claim.
+
+## Rust-owned site integration registry (implemented baseline)
+
+The desktop prototype no longer treats React localStorage as the source of truth for site integration records.
+
+- Rust commands: `list_site_integrations`, `save_site_integration`, and `delete_site_integration`.
+- Storage: the Tauri application config directory, in `site-integrations.json`.
+- The frontend passes only the fields being registered and receives the resulting public configuration records. It does not supply a WebView label, cookie domain, redirect target, or arbitrary runtime transaction identifier.
+- Rust re-parses and normalizes every record when loading it, and re-validates every save. Corrupt, oversized, malformed, or over-limit registries fail closed rather than being silently overwritten.
+- Current validation requires HTTPS, no URL credentials/query/fragment, public-looking DNS hostnames (no IP literals or local/reserved suffixes), a non-root exchange path, and a same-origin non-root bootstrap path.
+- The registry is capped at 100 records and 256 KiB. Writes use a completed temporary file and replacement/rollback handling for Windows.
+
+This is a trust-boundary improvement, not a complete SSRF defense. DNS resolution, rebinding, address pinning, redirect policy, TLS validation, request timeouts, response bounds, and endpoint re-validation at request time remain mandatory before native network redemption is enabled. The registry also does not yet bind approved integration versions to pending authorization transactions; that binding must be added before ticket redemption.
