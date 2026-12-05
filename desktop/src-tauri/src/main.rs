@@ -257,6 +257,24 @@ fn browser_window_builder(
                 );
                 tauri::webview::NewWindowResponse::Deny
             }
+        })
+        .on_navigation({
+            let event_app = app.clone();
+            let event_label = label.to_string();
+            move |target| {
+                if target.scheme() == "http" || target.scheme() == "https" {
+                    true
+                } else {
+                    let _ = event_app.emit(
+                        "gamepilot://browser-external-link",
+                        serde_json::json!({
+                            "label": event_label,
+                            "url": target.as_str()
+                        }),
+                    );
+                    false
+                }
+            }
         });
 
     let download_dir = app.path().download_dir().ok();
@@ -266,7 +284,7 @@ fn browser_window_builder(
             tauri::webview::DownloadEvent::Requested { url, destination } => {
                 let Some(directory) = download_dir.as_ref() else {
                     let _ = webview.emit("gamepilot://browser-download", serde_json::json!({
-                        "label": download_label, "url": url.as_str(), "success": false, "message": "系统下载目录不可用"
+                        "label": download_label.clone(), "url": url.as_str(), "success": false, "message": "系统下载目录不可用"
                     }));
                     return false;
                 };
@@ -276,13 +294,13 @@ fn browser_window_builder(
                     .unwrap_or_default().as_millis();
                 *destination = directory.join(format!("{nonce}-{filename}"));
                 let _ = webview.emit("gamepilot://browser-download", serde_json::json!({
-                    "label": download_label, "url": url.as_str(), "success": true, "message": "下载已开始，保存到系统下载目录"
+                    "label": download_label.clone(), "url": url.as_str(), "success": true, "message": "下载已开始，保存到系统下载目录"
                 }));
                 true
             }
             tauri::webview::DownloadEvent::Finished { url, path, success } => {
                 let _ = webview.emit("gamepilot://browser-download", serde_json::json!({
-                    "label": download_label,
+                    "label": download_label.clone(),
                     "url": url.as_str(),
                     "success": success,
                     "path": path.map(|value| value.display().to_string()),
@@ -293,6 +311,18 @@ fn browser_window_builder(
             _ => false,
         }
     })
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let parsed = url::Url::parse(&url).map_err(|_| "外部链接格式无效。".to_string())?;
+    match parsed.scheme() {
+        "mailto" | "tel" | "weixin" => {
+            tauri_plugin_opener::open_url(parsed.as_str(), None::<&str>)
+                .map_err(|error| format!("无法交给系统应用打开：{error}"))
+        }
+        _ => Err("出于安全考虑，仅允许打开 mailto、tel 和官方微信 weixin 链接。".to_string()),
+    }
 }
 
 #[tauri::command]
@@ -834,7 +864,7 @@ fn main() {
     tauri::Builder::default()
         .manage(ScrcpyProcessManager::default())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![get_adb_snapshot, get_scrcpy_status, start_scrcpy, stop_scrcpy, adb_pair, adb_connect, adb_disconnect, get_adb_device_details, launch_target_game, install_target_game, uninstall_target_game, open_browser_url, open_browser_popup, browser_back, browser_forward, browser_reload, clear_browser_profile, clear_all_browser_profiles, close_browser_window])
+        .invoke_handler(tauri::generate_handler![get_adb_snapshot, get_scrcpy_status, start_scrcpy, stop_scrcpy, adb_pair, adb_connect, adb_disconnect, get_adb_device_details, launch_target_game, install_target_game, uninstall_target_game, open_browser_url, open_browser_popup, open_external_url, browser_back, browser_forward, browser_reload, clear_browser_profile, clear_all_browser_profiles, close_browser_window])
         .run(tauri::generate_context!())
         .expect("error while running GamePilot");
 }
