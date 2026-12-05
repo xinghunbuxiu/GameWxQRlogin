@@ -260,12 +260,13 @@ fn browser_window_builder(
         });
 
     let download_dir = app.path().download_dir().ok();
+    let download_label = label.to_string();
     builder.on_download(move |webview, event| {
         match event {
             tauri::webview::DownloadEvent::Requested { url, destination } => {
                 let Some(directory) = download_dir.as_ref() else {
                     let _ = webview.emit("gamepilot://browser-download", serde_json::json!({
-                        "url": url.as_str(), "success": false, "message": "系统下载目录不可用"
+                        "label": download_label, "url": url.as_str(), "success": false, "message": "系统下载目录不可用"
                     }));
                     return false;
                 };
@@ -275,12 +276,13 @@ fn browser_window_builder(
                     .unwrap_or_default().as_millis();
                 *destination = directory.join(format!("{nonce}-{filename}"));
                 let _ = webview.emit("gamepilot://browser-download", serde_json::json!({
-                    "url": url.as_str(), "success": true, "message": "下载已开始，保存到系统下载目录"
+                    "label": download_label, "url": url.as_str(), "success": true, "message": "下载已开始，保存到系统下载目录"
                 }));
                 true
             }
             tauri::webview::DownloadEvent::Finished { url, path, success } => {
                 let _ = webview.emit("gamepilot://browser-download", serde_json::json!({
+                    "label": download_label,
                     "url": url.as_str(),
                     "success": success,
                     "path": path.map(|value| value.display().to_string()),
@@ -303,7 +305,8 @@ async fn open_browser_popup(
     let normalized_origin = origin_url.origin().ascii_serialization();
     let parsed = parse_browser_url(&url)?;
     let id = NEXT_BROWSER_POPUP_ID.fetch_add(1, Ordering::Relaxed);
-    let label = format!("gamepilot-popup-{id}");
+    let profile_key = browser_window_label(&browser_profile_id(&normalized_origin)).trim_start_matches("gamepilot-web-").to_string();
+    let label = format!("gamepilot-popup-{profile_key}-{id}");
     browser_window_builder(&app, &label, parsed, &normalized_origin)
         .build()
         .map(|_| label)
@@ -356,6 +359,12 @@ async fn clear_browser_profile(app: tauri::AppHandle, origin: String) -> Result<
     if let Some(window) = app.get_webview_window(&label) {
         window.close().map_err(|error| format!("关闭网站窗口失败：{error}"))?;
     }
+    let popup_prefix = format!("gamepilot-popup-{}-", label.trim_start_matches("gamepilot-web-"));
+    for (window_label, window) in app.webview_windows() {
+        if window_label.starts_with(&popup_prefix) {
+            window.close().map_err(|error| format!("关闭网站弹窗失败：{error}"))?;
+        }
+    }
 
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
@@ -397,7 +406,7 @@ async fn clear_all_browser_profiles(app: tauri::AppHandle) -> Result<usize, Stri
     {
         let windows = app.webview_windows();
         for (label, window) in windows {
-            if label.starts_with("gamepilot-web-") {
+            if label.starts_with("gamepilot-web-") || label.starts_with("gamepilot-popup-") {
                 window.close().map_err(|error| format!("关闭网页窗口失败：{error}"))?;
             }
         }
