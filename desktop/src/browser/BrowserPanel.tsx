@@ -49,7 +49,7 @@ export default function BrowserPanel() {
       setHistory(listHistory());
     });
     attach<{ label: string; url: string }>("gamepilot://browser-external-link", payload => {
-      if (payload.label !== windowLabel) return;
+      if (!siteWindowLabels.includes(payload.label)) return;
       handleExternalLink(payload.url);
     });
     attach<{ label: string; url: string }>("gamepilot://browser-popup-request", payload => {
