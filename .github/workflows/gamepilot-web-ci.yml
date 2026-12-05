@@ -4,14 +4,14 @@ on:
   pull_request:
     paths:
       - "desktop/**"
-      - "docs/GAMEPILOT-WEB-V1.md"
+      - "docs/**"
       - ".github/workflows/gamepilot-web-ci.yml"
   push:
     branches:
       - "feature/gamepilot-web-v1"
     paths:
       - "desktop/**"
-      - "docs/GAMEPILOT-WEB-V1.md"
+      - "docs/**"
       - ".github/workflows/gamepilot-web-ci.yml"
 
 jobs:
