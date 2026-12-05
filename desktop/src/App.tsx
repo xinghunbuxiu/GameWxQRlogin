@@ -3,8 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Activity, AlertCircle, Bot, Cable, CheckCircle2, CircleHelp, Command, Gamepad2, Globe2, KeyRound, LayoutDashboard, Link2, ListChecks, LoaderCircle, Monitor, MonitorSmartphone, Plus, RefreshCw, Settings2, ShieldCheck, Smartphone, TerminalSquare, Wifi } from "lucide-react";
 import RemoteSessionPanel from "./RemoteSessionPanel";
+import BrowserPanel from "./browser/BrowserPanel";
 
-type Section = "overview" | "devices" | "remote" | "tasks" | "scripts" | "logs" | "settings";
+type Section = "overview" | "devices" | "browser" | "remote" | "tasks" | "scripts" | "logs" | "settings";
 type AdbDevice = { serial: string; state: string; model: string | null; product: string | null; device: string | null; transportId: string | null };
 type DeviceDetails = { serial: string; model: string | null; androidVersion: string | null; screenResolution: string | null; foregroundActivity: string | null; gameInstalled: boolean; gameApkPath: string | null };
 type AdbSnapshot = { available: boolean; adbPath: string | null; version: string | null; devices: AdbDevice[]; error: string | null };
@@ -13,6 +14,7 @@ type ScrcpyStatus = { available: boolean; path: string | null; runningSerials: s
 const nav: { id: Section; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "overview", label: "总览", icon: LayoutDashboard },
   { id: "devices", label: "设备管理", icon: Smartphone },
+  { id: "browser", label: "网页浏览", icon: Globe2 },
   { id: "remote", label: "云端远控", icon: Globe2 },
   { id: "tasks", label: "任务中心", icon: ListChecks },
   { id: "scripts", label: "自动化脚本", icon: Bot },
@@ -223,9 +225,9 @@ function App() {
     <main className="main">
       <header className="topbar"><div className="breadcrumb">工作空间 <span>/</span> {current.label}</div><div className="top-actions"><span className="platform"><MonitorSmartphone size={15}/> 桌面端</span><button className="icon-button" title="帮助"><CircleHelp size={18}/></button><div className="avatar">GP</div></div></header>
       <section className="content">
-        <div className="page-heading"><div><div className="eyebrow">GAMEPILOT / CONTROL CENTER</div><h1>{current.label}</h1><p>{section === "overview" ? "统一管理 Android 真机、模拟器与自动化任务。" : section === "devices" ? "扫描 USB、无线调试和模拟器 ADB 连接。" : section === "remote" ? "通过云端邀请、主人审批和 WebRTC 建立跨网络远程会话。" : section === "tasks" ? "创建、执行和追踪自动化任务。" : section === "scripts" ? "维护可复用的自动化流程与游戏适配器。" : section === "logs" ? "查看设备事件、任务步骤和执行结果。" : "配置连接方式、权限和运行环境。"}</p></div><button className="primary" onClick={() => section === "devices" ? void refreshDevices() : setSection("devices")} disabled={loading}>{loading ? <LoaderCircle size={16} className="spin"/> : section === "devices" ? <RefreshCw size={16}/> : <Plus size={16}/>} {section === "devices" ? "刷新设备" : "设备管理"}</button></div>
+        <div className="page-heading"><div><div className="eyebrow">GAMEPILOT / CONTROL CENTER</div><h1>{current.label}</h1><p>{section === "overview" ? "统一管理 Android 真机、模拟器与自动化任务。" : section === "devices" ? "扫描 USB、无线调试和模拟器 ADB 连接。" : section === "browser" ? "访问第三方网页，管理本机书签和浏览记录。" : section === "remote" ? "通过云端邀请、主人审批和 WebRTC 建立跨网络远程会话。" : section === "tasks" ? "创建、执行和追踪自动化任务。" : section === "scripts" ? "维护可复用的自动化流程与游戏适配器。" : section === "logs" ? "查看设备事件、任务步骤和执行结果。" : "配置连接方式、权限和运行环境。"}</p></div><button className="primary" onClick={() => section === "devices" ? void refreshDevices() : setSection("devices")} disabled={loading}>{loading ? <LoaderCircle size={16} className="spin"/> : section === "devices" ? <RefreshCw size={16}/> : <Plus size={16}/>} {section === "devices" ? "刷新设备" : "设备管理"}</button></div>
         <div className={snapshot?.error ? "notice warning" : "notice"}>{snapshot?.error ? <AlertCircle size={16}/> : <ShieldCheck size={16}/>}<span>{notice}</span></div>
-        {section === "overview" ? <>
+        {section === "browser" ? <BrowserPanel/> : section === "overview" ? <>
           <div className="stats-grid">
             <Stat icon={<Smartphone/>} label="在线设备" value={String(onlineCount)} detail={snapshot?.devices.length ? `发现 ${snapshot.devices.length} 台设备` : "等待设备连接"} />
             <Stat icon={<Activity/>} label="运行中任务" value="0" detail="任务引擎尚未接入" />
