@@ -10,7 +10,7 @@ use std::{
     sync::Mutex,
     time::Duration,
 };
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 use wait_timeout::ChildExt;
 
 const TARGET_GAME_PACKAGE: &str = "com.myretirementtime.wdylsg";
@@ -225,6 +225,18 @@ async fn open_browser_url(app: tauri::AppHandle, url: String) -> Result<String, 
     // Linux and Android do not implement Tauri's profile_identifier API.
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     let builder = builder.profile_identifier(profile);
+
+    let event_app = app.clone();
+    let event_label = label.clone();
+    let builder = builder.on_page_load(move |_window, payload| {
+        let _ = event_app.emit(
+            "gamepilot://browser-page-load",
+            serde_json::json!({
+                "label": event_label,
+                "url": payload.url().as_str()
+            }),
+        );
+    });
 
     builder
         .build()
