@@ -1188,7 +1188,7 @@ fn main() {
     // The single-instance plugin must be registered before deep-link handling.
     // Windows/Linux forward the deep-link command-line argument to this callback.
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-        for argument in argv.iter().skip(1) {
+        for argument in argv.iter() {
             handle_gamepilot_deep_link(app, argument);
         }
     }));
