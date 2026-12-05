@@ -24,6 +24,7 @@ export default function BrowserPanel() {
   const [message, setMessage] = useState("输入网址，在独立原生 WebView 窗口中打开网页。");
   const [busy, setBusy] = useState(false);
   const [windowLabel, setWindowLabel] = useState<string | null>(null);
+  const [profileOrigin, setProfileOrigin] = useState<string | null>(null);
   const [activeList, setActiveList] = useState<"bookmarks" | "history">("bookmarks");
   useEffect(() => {
     let disposed = false;
@@ -64,6 +65,7 @@ export default function BrowserPanel() {
     try {
       const label = await invoke<string>("open_browser_url", { url: target.url });
       setWindowLabel(label);
+      setProfileOrigin(new URL(target.url).origin);
       setAddress(target.url);
       const profileId = siteProfileId(target.url);
       recordVisit({ title: new URL(target.url).hostname, url: target.url, profileId });
@@ -100,17 +102,20 @@ export default function BrowserPanel() {
 
   const clearCurrentSite = async () => {
     const target = classifyNavigation(address);
-    if (target.kind !== "web") {
+    if (!profileOrigin && target.kind !== "web") {
       setMessage("请先打开一个 HTTP 或 HTTPS 网站，再清除该网站的数据。");
       return;
     }
-    const origin = new URL(target.url).origin;
+    // The page may have redirected to an identity provider. Clear the profile
+    // that was created for the starting origin, not the currently displayed URL.
+    const origin = profileOrigin ?? new URL(target.url).origin;
     setBusy(true);
     try {
       await invoke("clear_browser_profile", { origin });
       clearHistoryForProfile(siteProfileId(target.url));
       setHistory(listHistory());
       setWindowLabel(null);
+      setProfileOrigin(null);
       setMessage(`已清除 ${origin} 的 Cookie、LocalStorage、SessionStorage、IndexedDB、缓存和 Service Worker 数据。重新访问会创建全新的会话。`);
     } catch (error) {
       setMessage("清除网站数据失败：" + String(error));
@@ -128,6 +133,7 @@ export default function BrowserPanel() {
       clearSiteProfiles();
       setHistory([]);
       setWindowLabel(null);
+      setProfileOrigin(null);
       setMessage(`已删除 ${removed} 个网站配置档。所有网站需要重新登录；书签已保留。`);
     } catch (error) {
       setMessage("批量清除网站数据失败：" + String(error));
