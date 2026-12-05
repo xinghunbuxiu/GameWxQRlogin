@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { invoke } from "@tauri-apps/api/core";
 
 type SiteIntegration = {
   id: string;
@@ -6,18 +7,8 @@ type SiteIntegration = {
   exchangeEndpoint: string;
   sessionBootstrapEndpoint: string;
   createdAt: number;
+  updatedAt: number;
 };
-
-const STORAGE_KEY = "gamepilot.web.site-integrations.v1";
-
-function readIntegrations(): SiteIntegration[] {
-  try {
-    const value: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "[]");
-    return Array.isArray(value) ? value as SiteIntegration[] : [];
-  } catch {
-    return [];
-  }
-}
 
 function parseHttpsEndpoint(value: string, label: string): URL {
   let parsed: URL;
@@ -50,11 +41,31 @@ export default function IntegrationSettings() {
   const [origin, setOrigin] = useState("");
   const [exchangeEndpoint, setExchangeEndpoint] = useState("");
   const [sessionBootstrapEndpoint, setSessionBootstrapEndpoint] = useState("");
-  const [integrations, setIntegrations] = useState<SiteIntegration[]>(() => readIntegrations());
-  const [message, setMessage] = useState("集成配置只保存公开 HTTPS 地址，不保存 OAuth code、票据、Cookie 或访问令牌。");
+  const [integrations, setIntegrations] = useState<SiteIntegration[]>([]);
+  const [message, setMessage] = useState("集成配置由 GamePilot 原生进程保存和校验，不保存在网页 localStorage。");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
 
-  const save = (event: FormEvent) => {
+  useEffect(() => {
+    let active = true;
+    void invoke<SiteIntegration[]>("list_site_integrations")
+      .then(records => {
+        if (!active) return;
+        setIntegrations(records);
+        setMessage("已从 GamePilot 原生配置目录加载网站集成。");
+      })
+      .catch(error => {
+        if (active) setMessage("读取原生网站集成失败：" + String(error));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
+
+  const save = async (event: FormEvent) => {
     event.preventDefault();
+    setSaving(true);
     try {
       const normalizedOrigin = normalizeOrigin(origin);
       const exchange = parseHttpsEndpoint(exchangeEndpoint, "票据兑换接口");
@@ -65,31 +76,33 @@ export default function IntegrationSettings() {
       }
       if (bootstrap.pathname === "/") throw new Error("会话建立接口必须填写明确的 API 路径。");
 
-      const existing = integrations.find(item => item.origin === normalizedOrigin);
-      const next: SiteIntegration = {
-        id: existing?.id ?? crypto.randomUUID(),
-        origin: normalizedOrigin,
-        exchangeEndpoint: exchange.toString(),
-        sessionBootstrapEndpoint: bootstrap.toString(),
-        createdAt: existing?.createdAt ?? Date.now(),
-      };
-      const updated = [next, ...integrations.filter(item => item.origin !== normalizedOrigin)];
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+      const updated = await invoke<SiteIntegration[]>("save_site_integration", {
+        input: {
+          origin: normalizedOrigin,
+          exchangeEndpoint: exchange.toString(),
+          sessionBootstrapEndpoint: bootstrap.toString(),
+        },
+      });
       setIntegrations(updated);
       setOrigin("");
       setExchangeEndpoint("");
       setSessionBootstrapEndpoint("");
-      setMessage("配置已保存。当前版本仅登记并校验集成信息，尚未执行票据兑换或 WebView 会话建立。");
+      setMessage("配置已由 Rust 原生进程保存。当前仅完成可信配置登记，尚未执行票据兑换或 WebView 会话建立。");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSaving(false);
     }
   };
 
-  const remove = (id: string) => {
-    const updated = integrations.filter(item => item.id !== id);
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-    setIntegrations(updated);
-    setMessage("已删除该网站集成配置。");
+  const remove = async (id: string) => {
+    try {
+      const updated = await invoke<SiteIntegration[]>("delete_site_integration", { id });
+      setIntegrations(updated);
+      setMessage("已从 GamePilot 原生配置中删除该网站集成。");
+    } catch (error) {
+      setMessage("删除网站集成失败：" + String(error));
+    }
   };
 
   return <section className="panel browser-integrations">
@@ -100,16 +113,16 @@ export default function IntegrationSettings() {
         <label>网站 Origin（HTTPS）<input value={origin} onChange={event => setOrigin(event.target.value)} placeholder="https://app.example.com" required /></label>
         <label>服务端票据兑换接口（HTTPS）<input value={exchangeEndpoint} onChange={event => setExchangeEndpoint(event.target.value)} placeholder="https://api.example.com/gamepilot/handoff/exchange" required /></label>
         <label>同源会话建立接口（HTTPS POST）<input value={sessionBootstrapEndpoint} onChange={event => setSessionBootstrapEndpoint(event.target.value)} placeholder="https://app.example.com/gamepilot/session/bootstrap" required /></label>
-        <button className="secondary" type="submit">保存网站集成</button>
+        <button className="secondary" type="submit" disabled={saving}>{saving ? "保存中…" : "保存网站集成"}</button>
       </form>
       <div className="browser-integration-list">
-        {integrations.length === 0 ? <p className="browser-empty">尚未登记网站集成。没有明确合作的后端时，不会尝试兑换授权票据。</p> : integrations.map(item => <div className="browser-integration-item" key={item.id}>
+        {loading ? <p className="browser-empty">正在读取原生网站集成配置…</p> : integrations.length === 0 ? <p className="browser-empty">尚未登记网站集成。没有明确合作的后端时，不会尝试兑换授权票据。</p> : integrations.map(item => <div className="browser-integration-item" key={item.id}>
           <div><b>{item.origin}</b><small>兑换：{item.exchangeEndpoint}</small><small>建会话：{item.sessionBootstrapEndpoint}</small></div>
-          <button className="browser-record-remove" type="button" onClick={() => remove(item.id)}>删除</button>
+          <button className="browser-record-remove" type="button" onClick={() => void remove(item.id)}>删除</button>
         </div>)}
       </div>
       <p className="browser-integration-status">{message}</p>
-      <p className="browser-integration-warning">安全边界：配置目前保存在本机浏览器控制台存储中，仅作为配置登记；尚未与原生兑换流程连接。保存配置不代表网站已完成接入，也不代表用户已登录。</p>
+      <p className="browser-integration-warning">安全边界：配置保存在 GamePilot 原生配置目录，由 Rust 进程重新校验；前端仅传递登记字段。此功能仍不代表用户已登录，也不代表原生票据兑换、Cookie 安装或网站会话验证已经实现。</p>
     </details>
   </section>;
 }
