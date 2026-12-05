@@ -525,7 +525,16 @@ fn adb_disconnect(address: String) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_target_game_installed, validate_adb_endpoint, TARGET_GAME_PACKAGE};
+    use super::{is_target_game_installed, parse_browser_url, validate_adb_endpoint, TARGET_GAME_PACKAGE};
+
+    #[test]
+    fn browser_accepts_only_http_and_https_urls() {
+        assert_eq!(parse_browser_url("https://example.com/path").unwrap().scheme(), "https");
+        assert_eq!(parse_browser_url("http://localhost:3000").unwrap().host_str(), Some("localhost"));
+        assert!(parse_browser_url("javascript:alert(1)").is_err());
+        assert!(parse_browser_url("file:///etc/passwd").is_err());
+        assert!(parse_browser_url("data:text/html,hello").is_err());
+    }
 
     #[test]
     fn validates_device_serials_without_shell_metacharacters() {
