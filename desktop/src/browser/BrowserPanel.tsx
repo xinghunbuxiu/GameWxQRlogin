@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Bookmark, Clock3, ExternalLink, Forward, Globe2, History, Plus, RefreshCw, Share2, Star, Trash2, ArrowLeft } from "lucide-react";
+import { Bookmark, ExternalLink, Forward, Globe2, History, RefreshCw, Share2, Star, Trash2, ArrowLeft } from "lucide-react";
 import {
   addBookmark,
   classifyNavigation,
