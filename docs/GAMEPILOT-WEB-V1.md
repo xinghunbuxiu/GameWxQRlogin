@@ -87,8 +87,8 @@ Do not claim identical cookie behavior across engines. Document platform limitat
 | 2 | Native page rendering and JavaScript | Native WebView; no iframe; test representative modern sites | Pending |
 | 3 | Cookie / LocalStorage persistence | Same profile survives restart; different profiles do not share state | Pending |
 | 4 | WeChat OAuth hand-off and callback | Existing callback unchanged; state validation; return-to-tab; hand off real-client-only pages rather than spoofing WeChat | Pending |
-| 5 | Popups and external links | target=_blank, HTTP(S), mailto/tel and unsupported schemes handled | Pending |
-| 6 | Upload and download | Native chooser, progress, cancellation and destination validation | Pending |
+| 5 | Popups and external links | target=_blank requests are intercepted and confirmed; HTTP(S) popups reuse the opener profile; mailto/tel/weixin are confirmed before OS hand-off; unknown schemes blocked | Implemented in code; runtime verification pending |
+| 6 | Upload and download | Native WebView file-input chooser; downloads saved to the OS Downloads directory with sanitized filenames and completion/failure events | Downloads implemented; upload and runtime verification pending |
 | 7 | Bookmarks and history | Local persistence; private sessions excluded; credential URL sanitization | In progress |
 | 8 | Site isolation and clearing | Per-origin native profiles on supported desktop engines; delete one profile or all profiles and clear local history | Implemented in code; Windows/macOS runtime verification pending |
 | 9 | Web sharing | Native share sheet; sanitized URL/title only | Pending |
@@ -130,3 +130,11 @@ The first implementation opens one native window per normalized starting origin.
 - Do not inject a fake bridge or append `MicroMessenger` to the User-Agent. Such spoofing can break login/payment flows and misrepresent the security context.
 - When a website explicitly requires the real WeChat client, use an official WeChat client hand-off where the provider supports it; otherwise show a clear limitation and allow the user to copy/open the URL in WeChat.
 - Acceptance tests must include: plain H5 inside GamePilot, website OAuth round-trip inside GamePilot, a page that checks `MicroMessenger`, and a page that calls `WeixinJSBridge`. The latter two must not be reported as supported unless launched inside the genuine WeChat client.
+## Desktop popup, external-link and download handling
+
+- Every desktop WebView intercepts `window.open` / target-blank requests and denies the native default popup. The request is sent to the GamePilot control console; the user confirms before a new WebView window is created.
+- Confirmed HTTP(S) popups use the opener site's native profile identifier, preserving that site's cookie/session context while using a separate popup window label. Clearing a site closes its main window and all popup windows associated with that profile.
+- Same-window navigation to non-HTTP(S) schemes is blocked in the WebView and reported to the console. Only `mailto:`, `tel:`, and the official `weixin:` scheme can be handed to the OS, and only after explicit user confirmation. Other custom schemes are rejected.
+- Downloads are assigned to the operating system Downloads directory. The destination filename is reduced to ASCII letters, digits, dot, dash and underscore, with a timestamp prefix to avoid collisions. Start and completion/failure events are surfaced to the console. The user must still verify that the file itself is trustworthy before opening it.
+- HTML file input selection is left to the native WebView engine's platform file chooser; no arbitrary filesystem path is exposed to page JavaScript. This behavior still requires real Windows/macOS verification.
+- Tauri's synchronous new-window callback only emits a request and returns Deny. Actual popup creation runs through an async command to avoid the documented Windows WebView2 synchronous-handler deadlock.
