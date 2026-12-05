@@ -138,3 +138,23 @@ The first implementation opens one native window per normalized starting origin.
 - Downloads are assigned to the operating system Downloads directory. The destination filename is reduced to ASCII letters, digits, dot, dash and underscore, with a timestamp prefix to avoid collisions. Start and completion/failure events are surfaced to the console. The user must still verify that the file itself is trustworthy before opening it.
 - HTML file input selection is left to the native WebView engine's platform file chooser; no arbitrary filesystem path is exposed to page JavaScript. This behavior still requires real Windows/macOS verification.
 - Tauri's synchronous new-window callback only emits a request and returns Deny. Actual popup creation runs through an async command to avoid the documented Windows WebView2 synchronous-handler deadlock.
+
+## OAuth callback validation spike
+
+- `desktop/src/browser/oauth.ts` contains pure validation primitives for website-owned OAuth authorization-code flows.
+- The helper accepts HTTPS authorization URLs with `response_type=code`, a HTTPS `redirect_uri`, and a non-empty `state`. It binds the observed state and redirect target to the initiating browser tab in memory only.
+- Callback validation checks the exact HTTPS origin and path, required static redirect query parameters, state equality, provider errors, code presence, and a ten-minute expiry. The handoff is single-use within the in-memory registry.
+- The helper never returns, persists, logs, or exchanges the authorization code. The website's own backend remains responsible for exchanging its code and establishing its website session.
+- This is a validation foundation only. It is not yet connected to native WebView navigation events, an OS callback/deep-link registration, or a return-to-tab flow. Do not describe arbitrary third-party OAuth as integrated until those pieces and a real provider test are complete.
+
+## Desktop icon generation
+
+The source image is `desktop/src-tauri/icons/icon.png`. Generate platform-specific icon assets before local packaging with:
+
+```bash
+cd desktop
+npm install
+npm run icons
+```
+
+The Windows CI job runs the same Tauri icon generator before `cargo check`, because the Windows resource compiler requires `src-tauri/icons/icon.ico`.
