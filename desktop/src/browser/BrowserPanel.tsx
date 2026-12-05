@@ -155,7 +155,7 @@ export default function BrowserPanel() {
     try {
       const payload = createSharePayload("GamePilot 网页", address);
       await navigator.clipboard.writeText(payload.url);
-      setMessage("已复制安全处理后的网页链接，可以粘贴分享。");
+      setMessage("已复制安全处理后的网页链接；如果网页要求微信内置浏览器，请粘贴到微信聊天中，再从微信内打开。");
     } catch (error) {
       setMessage("分享链接不可用：" + String(error));
     }
