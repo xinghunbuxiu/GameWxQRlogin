@@ -552,7 +552,7 @@ fn adb_disconnect(address: String) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_target_game_installed, parse_browser_url, validate_adb_endpoint, TARGET_GAME_PACKAGE};
+    use super::{browser_profile_id, browser_window_label, is_target_game_installed, parse_browser_url, validate_adb_endpoint, TARGET_GAME_PACKAGE};
 
     #[test]
     fn browser_accepts_only_http_and_https_urls() {
@@ -561,6 +561,17 @@ mod tests {
         assert!(parse_browser_url("javascript:alert(1)").is_err());
         assert!(parse_browser_url("file:///etc/passwd").is_err());
         assert!(parse_browser_url("data:text/html,hello").is_err());
+    }
+
+    #[test]
+    fn browser_profiles_are_stable_and_origin_scoped() {
+        let first = browser_profile_id("https://example.com");
+        let same = browser_profile_id("https://example.com");
+        let other = browser_profile_id("https://example.org");
+        assert_eq!(first, same);
+        assert_ne!(first, other);
+        assert!(browser_window_label(&first).starts_with("gamepilot-web-"));
+        assert_ne!(browser_window_label(&first), browser_window_label(&other));
     }
 
     #[test]
