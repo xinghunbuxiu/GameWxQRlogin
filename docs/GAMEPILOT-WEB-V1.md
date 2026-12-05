@@ -139,14 +139,6 @@ The first implementation opens one native window per normalized starting origin.
 - HTML file input selection is left to the native WebView engine's platform file chooser; no arbitrary filesystem path is exposed to page JavaScript. This behavior still requires real Windows/macOS verification.
 - Tauri's synchronous new-window callback only emits a request and returns Deny. Actual popup creation runs through an async command to avoid the documented Windows WebView2 synchronous-handler deadlock.
 
-## OAuth callback validation spike
-
-- `desktop/src/browser/oauth.ts` contains pure validation primitives for website-owned OAuth authorization-code flows.
-- The helper accepts HTTPS authorization URLs with `response_type=code`, a HTTPS `redirect_uri`, and a non-empty `state`. It binds the observed state and redirect target to the initiating browser tab in memory only.
-- Callback validation checks the exact HTTPS origin and path, required static redirect query parameters, state equality, provider errors, code presence, and a ten-minute expiry. The handoff is single-use within the in-memory registry.
-- The helper never returns, persists, logs, or exchanges the authorization code. The website's own backend remains responsible for exchanging its code and establishing its website session.
-- This is a validation foundation only. It is not yet connected to native WebView navigation events, an OS callback/deep-link registration, or a return-to-tab flow. Do not describe arbitrary third-party OAuth as integrated until those pieces and a real provider test are complete.
-
 ## Desktop icon generation
 
 The source image is `desktop/src-tauri/icons/icon.png`. Generate platform-specific icon assets before local packaging with:
@@ -158,3 +150,12 @@ npm run icons
 ```
 
 The Windows CI job runs the same Tauri icon generator before `cargo check`, because the Windows resource compiler requires `src-tauri/icons/icon.ico`.
+
+
+## Native WebView OAuth callback observation
+
+- Authorization-code navigations are observed in the native WebView navigation callback. GamePilot records the expected HTTPS `redirect_uri` and `state` in process memory, bound to the originating WebView window label.
+- A callback is accepted only when HTTPS origin and path match, all fixed query parameters from the registered redirect URI match exactly once, the callback contains exactly one matching `state`, and exactly one authorization `code` is present. Provider errors, mismatched state, duplicate security parameters, and expired attempts are rejected. Attempts expire after ten minutes and are consumed once.
+- The React UI receives only a status value. The authorization code, state, and callback URL are not sent through the event payload, persisted, or logged by this observer.
+- A validated callback is still loaded by the website in its own WebView. The website remains responsible for exchanging its authorization code with its own backend and establishing its own session.
+- This supports only authorization flows whose callback returns into the same GamePilot WebView. It does not yet register OS deep links/universal links, launch an external browser or the real WeChat app and return to GamePilot, or emulate WeChat JS Bridge / mini-program capabilities. Those remain separate work.
