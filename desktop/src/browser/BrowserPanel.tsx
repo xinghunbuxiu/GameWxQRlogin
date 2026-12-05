@@ -116,7 +116,7 @@ export default function BrowserPanel() {
         <h2>第三方网页浏览</h2>
         <p>网页使用系统原生 WebView 渲染，不通过 iframe 嵌入。页面 JavaScript 由对应平台 WebView 执行。</p>
         <button className="secondary" onClick={() => void navigate("https://example.com")}><ExternalLink size={14}/>打开示例网页</button>
-        <div className="browser-capability-note"><b>当前实现边界</b><span>桌面端首个网页窗口已接入。每站点独立数据目录、微信 OAuth 回调、弹窗、上传下载和原生分享仍在后续适配，暂不宣称已完成。</span></div>
+        <div className="browser-capability-note"><b>当前实现边界</b><span>桌面端首个网页窗口已接入。每个起始网站使用独立原生配置档（Windows WebView2 101+、macOS 14+）；Linux/Android 的隔离适配、微信 OAuth 回调、弹窗、上传下载和原生分享仍待实现。</span></div>
       </section>
     </div>
   </div>;
