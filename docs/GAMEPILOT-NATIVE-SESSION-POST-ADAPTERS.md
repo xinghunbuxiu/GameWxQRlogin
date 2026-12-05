@@ -66,6 +66,18 @@ Relevant API references:
 12. The cooperating website confirms the authenticated session through its normal server-backed page flow. The app must not emit `session_established` merely because cookie installation returned success; it must wait for the site-side authenticated result.
 13. Any failure invalidates the transaction, discards response credentials, emits a coarse failure status and requires a new user-initiated authorization.
 
+## Native integration configuration trust boundary
+
+The current integration registry is stored in frontend localStorage and is only a UI prototype. It is not an authority for native network requests.
+
+Before enabling ticket redemption:
+- Move the approved integration record into Rust-owned storage, or have Rust validate and persist it through a dedicated registration command.
+- Native redemption accepts only an integration ID and transaction ID; it must resolve the origin, exchange endpoint and bootstrap endpoint from the Rust-owned record.
+- Never accept an arbitrary endpoint, origin, redirect URL, cookie domain or WebView label from React or from the deep-link callback.
+- Revalidate HTTPS, normalized origin, endpoint path, public DNS/IP policy and origin binding in Rust immediately before each request.
+- Bind the transaction to the native WebView handle/profile and immutable integration record version.
+- Any integration edit invalidates pending transactions created against the previous version.
+
 ## Cookie scope and profile isolation rules
 
 - Use only the original WebView handle and its existing website data store/profile.
