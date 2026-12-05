@@ -5,6 +5,9 @@ import { Bookmark, ExternalLink, Forward, Globe2, History, RefreshCw, Share2, St
 import {
   addBookmark,
   classifyNavigation,
+  clearHistory,
+  clearHistoryForProfile,
+  clearSiteProfiles,
   createSharePayload,
   listBookmarks,
   listHistory,
@@ -95,6 +98,44 @@ export default function BrowserPanel() {
     }
   };
 
+  const clearCurrentSite = async () => {
+    const target = classifyNavigation(address);
+    if (target.kind !== "web") {
+      setMessage("请先打开一个 HTTP 或 HTTPS 网站，再清除该网站的数据。");
+      return;
+    }
+    const origin = new URL(target.url).origin;
+    setBusy(true);
+    try {
+      await invoke("clear_browser_profile", { origin });
+      clearHistoryForProfile(siteProfileId(target.url));
+      setHistory(listHistory());
+      setWindowLabel(null);
+      setMessage(`已清除 ${origin} 的 Cookie、LocalStorage、SessionStorage、IndexedDB、缓存和 Service Worker 数据。重新访问会创建全新的会话。`);
+    } catch (error) {
+      setMessage("清除网站数据失败：" + String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clearAllSiteData = async () => {
+    if (!window.confirm("这将关闭所有 GamePilot 网页窗口，并清除所有网站的登录状态、Cookie、存储和缓存。书签会保留。是否继续？")) return;
+    setBusy(true);
+    try {
+      const removed = await invoke<number>("clear_all_browser_profiles");
+      clearHistory();
+      clearSiteProfiles();
+      setHistory([]);
+      setWindowLabel(null);
+      setMessage(`已删除 ${removed} 个网站配置档。所有网站需要重新登录；书签已保留。`);
+    } catch (error) {
+      setMessage("批量清除网站数据失败：" + String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const remove = (item: BrowserBookmark) => {
     removeBookmark(item.id);
     setBookmarks(listBookmarks());
@@ -141,7 +182,12 @@ export default function BrowserPanel() {
         <h2>第三方网页浏览</h2>
         <p>网页使用系统原生 WebView 渲染，不通过 iframe 嵌入。页面 JavaScript 由对应平台 WebView 执行。</p>
         <button className="secondary" onClick={() => void navigate("https://example.com")}><ExternalLink size={14}/>打开示例网页</button>
-        <div className="browser-capability-note"><b>当前实现边界</b><span>桌面端首个网页窗口已接入。每个起始网站使用独立原生配置档（Windows WebView2 101+、macOS 14+）；Linux/Android 的隔离适配、微信 OAuth 回调、弹窗、上传下载和原生分享仍待实现。</span></div>
+        <div className="browser-data-actions">
+          <button className="secondary" disabled={busy} onClick={() => void clearCurrentSite()}>清除当前网站数据</button>
+          <button className="danger" disabled={busy} onClick={() => void clearAllSiteData()}>清除所有网站数据</button>
+        </div>
+        <div className="browser-capability-note"><b>微信网页兼容说明</b><span>GamePilot 使用 Windows WebView2 / macOS WKWebView，不是微信内置浏览器。普通 H5、网页 OAuth 和 Cookie 会话可以运行；依赖微信原生 JS Bridge（WeixinJSBridge）、微信扫码/支付/分享能力，或强制校验 MicroMessenger 的页面，必须通过真实微信客户端完成。我们不会仅伪造 User-Agent 或注入假的微信桥接对象来绕过校验，否则登录和支付可能失败或产生安全风险。</span></div>
+<span>桌面端首个网页窗口已接入。每个起始网站使用独立原生配置档（Windows WebView2 101+、macOS 14+）；网站数据清理已接入原生配置档删除接口，仍需 Windows/macOS 实机验收。微信客户端专属桥接不在桌面 WebView 内模拟。</span></div>
       </section>
     </div>
   </div>;
