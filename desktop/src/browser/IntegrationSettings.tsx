@@ -30,9 +30,11 @@ function parseHttpsEndpoint(value: string, label: string): URL {
     throw new Error(label + "必须是无凭据、无查询参数和片段的 HTTPS 固定地址。");
   }
   const host = parsed.hostname.toLowerCase();
-  const privateIpv4 = /^(10\\.|127\\.|192\\.168\\.|169\\.254\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.)/.test(host);
-  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || privateIpv4 || host === "::1" || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80:")) {
-    throw new Error(label + "不能指向本机或私有网络地址。");
+  const privateIpv4 = /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(host);
+  const ipLiteral = host.startsWith("[") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || privateIpv4 || ipLiteral) {
+    throw new Error(label + "必须使用公开 DNS 域名，不能指向本机、IP 字面量或私有网络地址。");
+  }
   }
   return parsed;
 }
