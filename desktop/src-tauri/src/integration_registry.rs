@@ -4,8 +4,16 @@ use std::{
     fs,
     io::Write,
     path::PathBuf,
+    sync::{Mutex, OnceLock},
     time::{SystemTime, UNIX_EPOCH},
 };
+
+static REGISTRY_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
+fn registry_guard() -> Result<std::sync::MutexGuard<'static, ()>, String> {
+    REGISTRY_LOCK.get_or_init(|| Mutex::new(())).lock()
+        .map_err(|_| "网站集成配置锁异常，已拒绝操作。".to_string())
+}
 use tauri::{AppHandle, Manager};
 use url::{Host, Url};
 
@@ -199,6 +207,7 @@ fn write_registry(path: &PathBuf, records: &[SiteIntegration]) -> Result<(), Str
 
 #[tauri::command]
 pub fn list_site_integrations(app: AppHandle) -> Result<Vec<SiteIntegration>, String> {
+    let _guard = registry_guard()?;
     read_registry(&registry_path(&app)?)
 }
 
@@ -208,6 +217,7 @@ pub fn save_site_integration(
     input: SaveSiteIntegration,
 ) -> Result<Vec<SiteIntegration>, String> {
     let (origin, exchange_endpoint, session_bootstrap_endpoint) = validate_input(&input)?;
+    let _guard = registry_guard()?;
     let path = registry_path(&app)?;
     let mut records = read_registry(&path)?;
     let timestamp = now_millis()?;
@@ -222,7 +232,7 @@ pub fn save_site_integration(
         }
         let id_material = format!("{origin}:{timestamp}:{}", records.len());
         let digest = sha2::Sha256::digest(id_material.as_bytes());
-        let id = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+        let id = digest.iter().map(|byte| format!("{byte:02x}")).collect::<Vec<_>>().join("");
         records.push(SiteIntegration {
             id,
             origin,
@@ -245,6 +255,7 @@ pub fn delete_site_integration(
     if id.is_empty() || id.len() > 128 {
         return Err("网站集成 ID 无效。".to_string());
     }
+    let _guard = registry_guard()?;
     let path = registry_path(&app)?;
     let mut records = read_registry(&path)?;
     let previous_length = records.len();
