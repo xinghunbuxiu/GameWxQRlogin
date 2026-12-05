@@ -7,13 +7,14 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::Mutex,
-    time::Duration,
+    sync::{atomic::{AtomicU64, Ordering}, Mutex},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{Emitter, Manager, State};
 use wait_timeout::ChildExt;
 
 const TARGET_GAME_PACKAGE: &str = "com.myretirementtime.wdylsg";
+static NEXT_BROWSER_POPUP_ID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -200,6 +201,115 @@ fn browser_window_label(profile: &[u8; 16]) -> String {
     label
 }
 
+fn safe_download_filename(url: &url::Url) -> String {
+    let raw = url.path_segments()
+        .and_then(|mut segments| segments.next_back())
+        .unwrap_or("");
+    let sanitized: String = raw.chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_'))
+        .take(100)
+        .collect();
+    let cleaned = sanitized.trim_matches('.');
+    if cleaned.is_empty() { "download.bin".to_string() } else { cleaned.to_string() }
+}
+
+fn browser_window_builder(
+    app: &tauri::AppHandle,
+    label: &str,
+    url: url::Url,
+    origin: &str,
+) -> tauri::webview::WebviewWindowBuilder<tauri::Wry> {
+    let profile = browser_profile_id(origin);
+    let builder = tauri::WebviewWindowBuilder::new(
+        app,
+        label,
+        tauri::WebviewUrl::External(url),
+    )
+    .title(format!("GamePilot Web — {origin}"))
+    .inner_size(1280.0, 840.0)
+    .min_inner_size(640.0, 480.0);
+
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    let builder = builder.profile_identifier(profile);
+
+    let event_app = app.clone();
+    let event_label = label.to_string();
+    let builder = builder
+        .on_page_load(move |_window, payload| {
+            let _ = event_app.emit(
+                "gamepilot://browser-page-load",
+                serde_json::json!({
+                    "label": event_label.clone(),
+                    "url": payload.url().as_str()
+                }),
+            );
+        })
+        .on_new_window({
+            let event_app = app.clone();
+            let event_label = label.to_string();
+            move |popup_url, _features| {
+                let _ = event_app.emit(
+                    "gamepilot://browser-popup-request",
+                    serde_json::json!({
+                        "label": event_label,
+                        "url": popup_url.as_str()
+                    }),
+                );
+                tauri::webview::NewWindowResponse::Deny
+            }
+        });
+
+    let download_dir = app.path().download_dir().ok();
+    builder.on_download(move |webview, event| {
+        match event {
+            tauri::webview::DownloadEvent::Requested { url, destination } => {
+                let Some(directory) = download_dir.as_ref() else {
+                    let _ = webview.emit("gamepilot://browser-download", serde_json::json!({
+                        "url": url.as_str(), "success": false, "message": "系统下载目录不可用"
+                    }));
+                    return false;
+                };
+                let _ = std::fs::create_dir_all(directory);
+                let filename = safe_download_filename(&url);
+                let nonce = SystemTime::now().duration_since(UNIX_EPOCH)
+                    .unwrap_or_default().as_millis();
+                *destination = directory.join(format!("{nonce}-{filename}"));
+                let _ = webview.emit("gamepilot://browser-download", serde_json::json!({
+                    "url": url.as_str(), "success": true, "message": "下载已开始，保存到系统下载目录"
+                }));
+                true
+            }
+            tauri::webview::DownloadEvent::Finished { url, path, success } => {
+                let _ = webview.emit("gamepilot://browser-download", serde_json::json!({
+                    "url": url.as_str(),
+                    "success": success,
+                    "path": path.map(|value| value.display().to_string()),
+                    "message": if success { "下载完成" } else { "下载失败" }
+                }));
+                true
+            }
+            _ => false,
+        }
+    })
+}
+
+#[tauri::command]
+async fn open_browser_popup(
+    app: tauri::AppHandle,
+    origin: String,
+    url: String,
+) -> Result<String, String> {
+    let origin_url = parse_browser_url(&origin)?;
+    let normalized_origin = origin_url.origin().ascii_serialization();
+    let parsed = parse_browser_url(&url)?;
+    let id = NEXT_BROWSER_POPUP_ID.fetch_add(1, Ordering::Relaxed);
+    let label = format!("gamepilot-popup-{id}");
+    browser_window_builder(&app, &label, parsed, &normalized_origin)
+        .build()
+        .map(|_| label)
+        .map_err(|error| format!("创建弹窗失败：{error}"))
+}
+
 #[tauri::command]
 async fn open_browser_url(app: tauri::AppHandle, url: String) -> Result<String, String> {
     let parsed = parse_browser_url(&url)?;
@@ -212,33 +322,7 @@ async fn open_browser_url(app: tauri::AppHandle, url: String) -> Result<String, 
         return Ok(label);
     }
 
-    let builder = tauri::WebviewWindowBuilder::new(
-        &app,
-        &label,
-        tauri::WebviewUrl::External(parsed),
-    )
-    .title(format!("GamePilot Web — {origin}"))
-    .inner_size(1280.0, 840.0)
-    .min_inner_size(640.0, 480.0);
-
-    // Native profile isolation is supported by WebView2 and recent WebKit.
-    // Linux and Android do not implement Tauri's profile_identifier API.
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
-    let builder = builder.profile_identifier(profile);
-
-    let event_app = app.clone();
-    let event_label = label.clone();
-    let builder = builder.on_page_load(move |_window, payload| {
-        let _ = event_app.emit(
-            "gamepilot://browser-page-load",
-            serde_json::json!({
-                "label": event_label.clone(),
-                "url": payload.url().as_str()
-            }),
-        );
-    });
-
-    builder
+    browser_window_builder(&app, &label, parsed, &origin)
         .build()
         .map(|_| label)
         .map_err(|error| format!("创建网页窗口失败：{error}"))
@@ -741,7 +825,7 @@ fn main() {
     tauri::Builder::default()
         .manage(ScrcpyProcessManager::default())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![get_adb_snapshot, get_scrcpy_status, start_scrcpy, stop_scrcpy, adb_pair, adb_connect, adb_disconnect, get_adb_device_details, launch_target_game, install_target_game, uninstall_target_game, open_browser_url, browser_back, browser_forward, browser_reload, clear_browser_profile, clear_all_browser_profiles, close_browser_window])
+        .invoke_handler(tauri::generate_handler![get_adb_snapshot, get_scrcpy_status, start_scrcpy, stop_scrcpy, adb_pair, adb_connect, adb_disconnect, get_adb_device_details, launch_target_game, install_target_game, uninstall_target_game, open_browser_url, open_browser_popup, browser_back, browser_forward, browser_reload, clear_browser_profile, clear_all_browser_profiles, close_browser_window])
         .run(tauri::generate_context!())
         .expect("error while running GamePilot");
 }
