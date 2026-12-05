@@ -288,11 +288,18 @@ fn browser_window_builder(
                     }));
                     return false;
                 };
-                let _ = std::fs::create_dir_all(directory);
+                if let Err(error) = std::fs::create_dir_all(directory) {
+                    let _ = webview.emit("gamepilot://browser-download", serde_json::json!({
+                        "label": download_label.clone(), "url": url.as_str(), "success": false,
+                        "message": format!("无法创建下载目录：{error}")
+                    }));
+                    return false;
+                }
                 let filename = safe_download_filename(&url);
                 let nonce = SystemTime::now().duration_since(UNIX_EPOCH)
                     .unwrap_or_default().as_millis();
-                *destination = directory.join(format!("{nonce}-{filename}"));
+                let sequence = NEXT_BROWSER_POPUP_ID.fetch_add(1, Ordering::Relaxed);
+                *destination = directory.join(format!("{nonce}-{sequence}-{filename}"));
                 let _ = webview.emit("gamepilot://browser-download", serde_json::json!({
                     "label": download_label.clone(), "url": url.as_str(), "success": true, "message": "下载已开始，保存到系统下载目录"
                 }));
@@ -313,16 +320,19 @@ fn browser_window_builder(
     })
 }
 
-#[tauri::command]
-fn open_external_url(url: String) -> Result<(), String> {
-    let parsed = url::Url::parse(&url).map_err(|_| "外部链接格式无效。".to_string())?;
+fn parse_external_url(value: &str) -> Result<url::Url, String> {
+    let parsed = url::Url::parse(value).map_err(|_| "外部链接格式无效。".to_string())?;
     match parsed.scheme() {
-        "mailto" | "tel" | "weixin" => {
-            tauri_plugin_opener::open_url(parsed.as_str(), None::<&str>)
-                .map_err(|error| format!("无法交给系统应用打开：{error}"))
-        }
+        "mailto" | "tel" | "weixin" => Ok(parsed),
         _ => Err("出于安全考虑，仅允许打开 mailto、tel 和官方微信 weixin 链接。".to_string()),
     }
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let parsed = parse_external_url(&url)?;
+    tauri_plugin_opener::open_url(parsed.as_str(), None::<&str>)
+        .map_err(|error| format!("无法交给系统应用打开：{error}"))
 }
 
 #[tauri::command]
@@ -776,7 +786,7 @@ fn adb_disconnect(address: String) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{browser_profile_id, browser_window_label, is_target_game_installed, parse_browser_url, validate_adb_endpoint, TARGET_GAME_PACKAGE};
+    use super::{browser_profile_id, browser_window_label, is_target_game_installed, parse_browser_url, parse_external_url, safe_download_filename, validate_adb_endpoint, TARGET_GAME_PACKAGE};
 
     #[test]
     fn browser_accepts_only_http_and_https_urls() {
@@ -796,6 +806,22 @@ mod tests {
         assert_ne!(first, other);
         assert!(browser_window_label(&first).starts_with("gamepilot-web-"));
         assert_ne!(browser_window_label(&first), browser_window_label(&other));
+    }
+
+    #[test]
+    fn browser_download_names_are_safe_and_nonempty() {
+        assert_eq!(safe_download_filename(&url::Url::parse("https://example.com/files/report-2026.pdf").unwrap()), "report-2026.pdf");
+        assert_eq!(safe_download_filename(&url::Url::parse("https://example.com/").unwrap()), "download.bin");
+    }
+
+    #[test]
+    fn external_url_policy_allows_only_explicit_os_schemes() {
+        assert!(parse_external_url("mailto:user@example.com").is_ok());
+        assert!(parse_external_url("tel:+123456789").is_ok());
+        assert!(parse_external_url("weixin://dl/business").is_ok());
+        assert!(parse_external_url("javascript:alert(1)").is_err());
+        assert!(parse_external_url("file:///etc/passwd").is_err());
+        assert!(parse_external_url("customapp://run").is_err());
     }
 
     #[test]
