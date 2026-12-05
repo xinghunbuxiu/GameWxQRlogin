@@ -336,6 +336,12 @@ fn open_external_url(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn launch_wechat_client() -> Result<(), String> {
+    tauri_plugin_opener::open_url("weixin://", None::<&str>)
+        .map_err(|error| format!("无法启动官方微信客户端：{error}"))
+}
+
+#[tauri::command]
 async fn open_browser_popup(
     app: tauri::AppHandle,
     origin: String,
@@ -889,7 +895,7 @@ fn main() {
     tauri::Builder::default()
         .manage(ScrcpyProcessManager::default())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![get_adb_snapshot, get_scrcpy_status, start_scrcpy, stop_scrcpy, adb_pair, adb_connect, adb_disconnect, get_adb_device_details, launch_target_game, install_target_game, uninstall_target_game, open_browser_url, open_browser_popup, open_external_url, browser_back, browser_forward, browser_reload, clear_browser_profile, clear_all_browser_profiles, close_browser_window])
+        .invoke_handler(tauri::generate_handler![get_adb_snapshot, get_scrcpy_status, start_scrcpy, stop_scrcpy, adb_pair, adb_connect, adb_disconnect, get_adb_device_details, launch_target_game, install_target_game, uninstall_target_game, open_browser_url, open_browser_popup, open_external_url, launch_wechat_client, browser_back, browser_forward, browser_reload, clear_browser_profile, clear_all_browser_profiles, close_browser_window])
         .run(tauri::generate_context!())
         .expect("error while running GamePilot");
 }
