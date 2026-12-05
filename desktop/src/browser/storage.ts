@@ -140,6 +140,10 @@ export function clearSiteProfiles(): void {
   window.localStorage.removeItem(PROFILES_KEY);
 }
 
+export function clearHistoryForProfile(profileId: string): void {
+  writeArray(HISTORY_KEY, readArray<BrowserHistoryEntry>(HISTORY_KEY).filter(item => item.profileId !== profileId));
+}
+
 export function touchSiteProfile(input: string): BrowserSiteProfile {
   const origin = normalizeWebUrl(input).origin.toLowerCase();
   const id = `origin:${origin}`;
