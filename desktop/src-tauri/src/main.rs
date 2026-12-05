@@ -185,6 +185,31 @@ fn parse_browser_url(value: &str) -> Result<url::Url, String> {
     Ok(parsed)
 }
 
+fn sanitize_browser_event_url(url: &url::Url) -> String {
+    const SENSITIVE_QUERY_KEYS: &[&str] = &[
+        "code", "state", "token", "access_token", "refresh_token", "id_token",
+        "auth", "authorization", "ticket", "signature",
+    ];
+
+    let mut safe = url.clone();
+    safe.set_username("").ok();
+    safe.set_password(None).ok();
+    safe.set_fragment(None);
+
+    let retained: Vec<(String, String)> = url.query_pairs()
+        .filter(|(key, _)| !SENSITIVE_QUERY_KEYS.iter().any(|sensitive| key.eq_ignore_ascii_case(sensitive)))
+        .map(|(key, value)| (key.into_owned(), value.into_owned()))
+        .collect();
+
+    safe.set_query(None);
+    if !retained.is_empty() {
+        safe.query_pairs_mut().extend_pairs(
+            retained.iter().map(|(key, value)| (key.as_str(), value.as_str()))
+        );
+    }
+    safe.to_string()
+}
+
 fn browser_profile_id(origin: &str) -> [u8; 16] {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(origin.as_bytes());
@@ -352,7 +377,7 @@ fn browser_window_builder<'a>(
                 "gamepilot://browser-page-load",
                 serde_json::json!({
                     "label": event_label.clone(),
-                    "url": payload.url().as_str()
+                    "url": sanitize_browser_event_url(payload.url())
                 }),
             );
         })
@@ -919,6 +944,17 @@ mod tests {
         assert!(parse_browser_url("javascript:alert(1)").is_err());
         assert!(parse_browser_url("file:///etc/passwd").is_err());
         assert!(parse_browser_url("data:text/html,hello").is_err());
+    }
+
+    #[test]
+    fn browser_page_event_urls_never_expose_oauth_or_credential_parameters() {
+        let url = url::Url::parse(
+            "https://user:password@example.test/callback?keep=1&code=secret-code&state=secret-state&access_token=secret-token#fragment"
+        ).unwrap();
+        assert_eq!(
+            super::sanitize_browser_event_url(&url),
+            "https://example.test/callback?keep=1"
+        );
     }
 
     #[test]
