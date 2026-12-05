@@ -86,7 +86,7 @@ Do not claim identical cookie behavior across engines. Document platform limitat
 | 1 | Address bar and navigation | URL validation; load/back/forward/reload; active site workspace tracking; native page-load synchronization | Implemented in code; runtime verification pending |
 | 2 | Native page rendering and JavaScript | Native Tauri WebView; no iframe; JavaScript enabled by platform engine | Implemented in code; representative-site verification pending |
 | 3 | Cookie / LocalStorage persistence | Origin-derived native profiles separate website stores; restart persistence and cross-site isolation tests | Implemented in code; Windows/macOS runtime verification pending |
-| 4 | WeChat OAuth hand-off and callback | Existing callback unchanged; state validation; return-to-tab; hand off real-client-only pages rather than spoofing WeChat | Pending |
+| 4 | WeChat OAuth hand-off and callback | Existing callback unchanged; in-memory HTTPS authorization-code callback validation primitives are added; native callback/deep-link integration and return-to-tab remain pending | Partially implemented |
 | 5 | Popups and external links | target=_blank requests are intercepted and confirmed; HTTP(S) popups reuse the opener profile; mailto/tel/weixin are confirmed before OS hand-off; unknown schemes blocked | Implemented in code; runtime verification pending |
 | 6 | Upload and download | Native WebView file-input chooser; downloads saved to the OS Downloads directory with sanitized filenames and completion/failure events | Downloads implemented; upload and runtime verification pending |
 | 7 | Bookmarks and history | Local persistence; credential URL sanitization; private-session support remains pending | Partially implemented |
