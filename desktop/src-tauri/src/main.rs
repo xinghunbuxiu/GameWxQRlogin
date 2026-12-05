@@ -192,8 +192,8 @@ fn sanitize_browser_event_url(url: &url::Url) -> String {
     ];
 
     let mut safe = url.clone();
-    safe.set_username("").ok();
-    safe.set_password(None).ok();
+    let _ = safe.set_username("");
+    let _ = safe.set_password(None);
     safe.set_fragment(None);
 
     let retained: Vec<(String, String)> = url.query_pairs()
