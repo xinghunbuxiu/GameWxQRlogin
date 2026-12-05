@@ -53,7 +53,7 @@ export default function BrowserPanel() {
       handleExternalLink(payload.url);
     });
     attach<{ label: string; url: string }>("gamepilot://browser-popup-request", payload => {
-      if (payload.label !== windowLabel) return;
+      if (!siteWindowLabels.includes(payload.label)) return;
       const target = classifyNavigation(payload.url);
       if (target.kind !== "web") {
         handleExternalLink(payload.url);
@@ -77,7 +77,7 @@ export default function BrowserPanel() {
         .catch(error => setMessage("打开网页弹窗失败：" + String(error)));
     });
     attach<{ label: string; url: string; success: boolean; message: string; path?: string }>("gamepilot://browser-download", payload => {
-      if (payload.label !== windowLabel) return;
+      if (!siteWindowLabels.includes(payload.label)) return;
       setMessage(payload.path ? `${payload.message}：${payload.path}` : payload.message);
     });
     return () => {
