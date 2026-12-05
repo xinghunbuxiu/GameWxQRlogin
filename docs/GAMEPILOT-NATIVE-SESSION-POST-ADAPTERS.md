@@ -25,7 +25,7 @@ The adapter accepts no caller-supplied WebView label or destination URL from the
 
 | Platform | Native API candidate | Assessment |
 | --- | --- | --- |
-| Windows / WebView2 | `ICoreWebView2.NavigateWithWebResourceRequest` with an `ICoreWebView2WebResourceRequest` created from the same WebView2 environment | Supports GET/POST with body. Redirect handling is security-critical: WebView2 documents that headers/body can be replayed across redirects and that request data is retained with navigation history. Challenge requests must use no Authorization header, reject/contain cross-origin redirects, and must not allow replay through back/forward. A one-time server challenge remains mandatory. |
+| Windows / WebView2 | `ICoreWebView2.NavigateWithWebResourceRequest` with an `ICoreWebView2WebResourceRequest` created from the same WebView2 environment | Supports GET/POST with body, but Microsoft explicitly documents that request data is stored with the navigation history entry and may be sent again on back/forward. This conflicts with the current strict requirement that the challenge never enter browser history. **Do not enable this adapter yet.** It remains unsupported unless an implementation proves that the challenge body cannot be replayed or recovered from history without weakening the requirement. A one-time server challenge alone prevents successful replay but does not satisfy the no-secret-in-history requirement. |
 | macOS / WKWebView | `WKWebView.load(URLRequest)` with method POST and `httpBody` | API supports loading a URLRequest. Must verify the exact WKWebView instance and website data store are reused. Must test redirect behavior and confirm request body does not become available to page script or persisted in history. |
 | iOS / WKWebView | Same `WKWebView.load(URLRequest)` API | Native API candidate exists, but GamePilot iOS Helper is not implemented by this desktop branch. Needs its own native adapter and device tests. |
 | Android / Android WebView | `WebView.postUrl(url, postData)` | API supports POST into the WebView. Android Helper implementation and same-WebView/session tests remain separate work. |
@@ -54,10 +54,12 @@ References:
 
 ## Additional WebView2-specific guardrails
 
-WebView2 documents that request headers are sent with the initial request and every redirect and that the request is stored with the navigation history entry. Therefore:
+WebView2 documents that request headers are sent with the initial request and every redirect and that the request is stored with the navigation history entry. This is a direct conflict with the current requirement that the challenge never enter browser history. Therefore:
+- The current WebView2 API candidate is **not approved for production use** under this contract.
+- Do not claim that a one-time challenge solves history exposure: it only makes replay fail at the server; the request body may still remain in the native history entry.
 - Do not put the challenge in an Authorization header.
 - Do not accept redirects to another origin; enforce same-origin at the navigation/resource layer and fail closed.
-- Do not rely on the challenge POST being absent from back/forward history. The server must make it single-use and reject replay; the app must test back/forward and reload behavior.
+- A proposed history-clearing or alternate-WebView strategy must be experimentally shown to remove the request body while preserving the original site's session/profile semantics. If it cannot, Windows handoff must report unsupported.
 - Do not use this route for arbitrary website form submissions. It is a narrowly scoped internal protocol.
 
 ## Acceptance tests before enabling a platform
