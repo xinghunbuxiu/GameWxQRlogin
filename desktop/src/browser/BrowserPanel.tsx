@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Bookmark, ExternalLink, Forward, Globe2, History, RefreshCw, Share2, Star, Trash2, ArrowLeft } from "lucide-react";
+import { Bookmark, ExternalLink, Forward, Globe2, History, RefreshCw, Share2, Star, Trash2, ArrowLeft, MessageCircle } from "lucide-react";
 import {
   addBookmark,
   classifyNavigation,
@@ -161,6 +161,21 @@ export default function BrowserPanel() {
     }
   };
 
+  const openInWeChat = async () => {
+    try {
+      const payload = createSharePayload("GamePilot 网页", address);
+      await navigator.clipboard.writeText(payload.url);
+      try {
+        await invoke("launch_wechat_client");
+        setMessage("已复制安全处理后的网页链接并启动微信。请在微信中粘贴链接，再从微信内打开。");
+      } catch (error) {
+        setMessage("网页链接已复制，但未能自动启动微信。请手动打开微信并粘贴链接：" + String(error));
+      }
+    } catch (error) {
+      setMessage("无法复制微信打开链接：" + String(error));
+    }
+  };
+
   const clearCurrentSite = async () => {
     const target = classifyNavigation(address);
     if (!profileOrigin && target.kind !== "web") {
@@ -222,6 +237,7 @@ export default function BrowserPanel() {
         </form>
         <button className="browser-icon-button" title="添加书签" onClick={bookmarkCurrent}><Star size={17}/></button>
         <button className="browser-icon-button" title="分享网页" disabled={!canShare} onClick={() => void shareCurrent()}><Share2 size={17}/></button>
+        <button className="browser-icon-button" title="复制链接并启动微信" disabled={!canShare} onClick={() => void openInWeChat()}><MessageCircle size={17}/></button>
       </div>
       <div className="browser-message"><span className="browser-status-dot"/>{message}</div>
     </div>
