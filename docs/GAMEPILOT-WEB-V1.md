@@ -33,7 +33,7 @@ The actual page renderer must be a native platform WebView, not an iframe.
 
 | Platform | Runtime | Persistent website data |
 | --- | --- | --- |
-| Desktop | Tauri native WebView (WebView2 / WKWebView / WebKitGTK) | Dedicated application data directory / WebView data store, partitioned by profile where the platform supports it |
+| Desktop | Tauri native WebView (WebView2 / WKWebView / WebKitGTK) | Origin-derived profile identifier on Windows (WebView2 Runtime 101+) and macOS (14+); Linux profile isolation is not provided by Tauri's current API |
 | Android | Android WebView | Dedicated WebView data directory suffix per profile, plus native CookieManager controls |
 | iOS | WKWebView | Separate WKWebsiteDataStore per profile; non-persistent store for private sessions |
 
@@ -43,7 +43,7 @@ Do not claim identical cookie behavior across engines. Document platform limitat
 
 ### Site session isolation
 
-- V1 profile key is the normalized origin (scheme + host + effective port), not a user-supplied label.
+- V1 desktop profile key is the normalized starting origin (scheme + host + effective port), not a user-supplied label. The key is SHA-256-derived into a stable 16-byte native profile identifier; each origin opens/reuses its own native window. Navigation within that window remains in the same site workspace so OAuth and related-site redirects can complete.
 - Never share a website data store across different origins by default.
 - Private sessions use non-persistent stores and are not written to history.
 - Clearing a profile removes cookies, local storage, IndexedDB, cache and service-worker data where the native engine exposes those controls.
@@ -83,14 +83,14 @@ Do not claim identical cookie behavior across engines. Document platform limitat
 
 | # | Capability | Acceptance criteria | Status |
 | --- | --- | --- | --- |
-| 1 | Address bar and navigation | URL validation; load/back/forward/reload; loading/error state | In progress |
+| 1 | Address bar and navigation | URL validation; load/back/forward/reload; loading/error state; controls target the active origin window | In progress |
 | 2 | Native page rendering and JavaScript | Native WebView; no iframe; test representative modern sites | Pending |
 | 3 | Cookie / LocalStorage persistence | Same profile survives restart; different profiles do not share state | Pending |
 | 4 | WeChat OAuth hand-off and callback | Existing callback unchanged; state validation; return-to-tab | Pending |
 | 5 | Popups and external links | target=_blank, HTTP(S), mailto/tel and unsupported schemes handled | Pending |
 | 6 | Upload and download | Native chooser, progress, cancellation and destination validation | Pending |
 | 7 | Bookmarks and history | Local persistence; private sessions excluded; credential URL sanitization | In progress |
-| 8 | Site isolation and clearing | Per-origin profiles; clear cookies/storage/cache/service workers | Pending |
+| 8 | Site isolation and clearing | Per-origin native profiles on supported desktop engines; clear cookies/storage/cache/service workers | In progress |
 | 9 | Web sharing | Native share sheet; sanitized URL/title only | Pending |
 
 ## Test matrix
@@ -108,3 +108,10 @@ Do not claim identical cookie behavior across engines. Document platform limitat
 - Extracting or copying WeChat credentials.
 - Bypassing website anti-automation, CSP, X-Frame-Options, login controls or platform restrictions.
 - Claiming full Chrome parity across WebView engines.
+
+
+## Desktop profile isolation constraints
+
+Tauri's native profile identifier is used for Windows WebView2 Runtime 101+ and macOS 14+. Linux and Android do not support this Tauri profile API. iOS supports WebKit profile identifiers on iOS 17+ but requires a dedicated native WKWebView adapter; it is not covered by the desktop command. On unsupported desktop engines, V1 must display isolation as unavailable rather than silently claiming per-origin separation.
+
+The first implementation opens one native window per normalized starting origin. A site may navigate within that window to its identity provider or related origins and remains in the same site workspace. Opening a different origin from the GamePilot address bar creates/reuses a different profile window.
