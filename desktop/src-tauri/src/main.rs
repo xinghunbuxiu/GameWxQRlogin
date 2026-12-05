@@ -11,6 +11,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{Emitter, Manager, State};
+use tauri_plugin_deep_link::DeepLinkExt;
 use wait_timeout::ChildExt;
 
 const TARGET_GAME_PACKAGE: &str = "com.myretirementtime.wdylsg";
@@ -327,6 +328,61 @@ fn inspect_browser_oauth_navigation(label: &str, target: &url::Url) -> Option<&'
 fn clear_browser_oauth(label: &str) {
     if let Ok(mut pending) = pending_browser_oauth().lock() {
         pending.remove(label);
+    }
+}
+
+/// Accepts only a website-issued, opaque handoff ticket. OAuth codes and tokens
+/// are deliberately not accepted by the app-link endpoint.
+fn consume_gamepilot_oauth_handoff(target: &url::Url) -> Option<(String, &'static str)> {
+    if target.scheme() != "gamepilot"
+        || target.host_str() != Some("oauth")
+        || target.path() != "/return"
+        || !target.username().is_empty()
+        || target.password().is_some()
+        || target.fragment().is_some()
+        || target.query_pairs().count() != 2
+        || target.query_pairs().any(|(key, _)| key.as_ref() == "code" || key.as_ref() == "access_token")
+    {
+        return None;
+    }
+
+    let state = single_query_value(target, "state")?;
+    let handoff = single_query_value(target, "handoff")?;
+    if state.is_empty() || state.len() > 512 || handoff.len() < 32 || handoff.len() > 2048 {
+        return None;
+    }
+
+    let mut pending = pending_browser_oauth().lock().ok()?;
+    let matches: Vec<String> = pending.iter()
+        .filter(|(_, item)| constant_time_eq(&item.state, &state))
+        .map(|(label, _)| label.clone())
+        .collect();
+    if matches.len() != 1 {
+        return None;
+    }
+
+    let label = matches.into_iter().next()?;
+    let current = pending.remove(&label)?;
+    if current.created_at.elapsed() > Duration::from_secs(600) {
+        return Some((label, "expired"));
+    }
+
+    // The ticket is intentionally discarded here. A backend exchange endpoint
+    // must be defined before the ticket can establish a website session.
+    Some((label, "handoff_received"))
+}
+
+fn handle_gamepilot_deep_link(app: &tauri::AppHandle, raw_url: &str) {
+    let Ok(target) = url::Url::parse(raw_url) else { return; };
+    let Some((label, status)) = consume_gamepilot_oauth_handoff(&target) else { return; };
+
+    let _ = app.emit(
+        "gamepilot://browser-oauth-result",
+        serde_json::json!({ "label": label, "status": status }),
+    );
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.set_focus();
     }
 }
 
@@ -1074,6 +1130,45 @@ mod tests {
     }
 
     #[test]
+    fn accepts_only_state_bound_opaque_deep_link_handoff() {
+        let label = "oauth-test-deep-link";
+        let authorization = url::Url::parse(
+            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=deep-link-state"
+        ).unwrap();
+        assert_eq!(inspect_browser_oauth_navigation(label, &authorization), Some("authorization_started"));
+
+        let callback = url::Url::parse(
+            "gamepilot://oauth/return?state=deep-link-state&handoff=0123456789abcdef0123456789abcdef"
+        ).unwrap();
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&callback), Some((label.to_string(), "handoff_received")));
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&callback), None);
+    }
+
+    #[test]
+    fn rejects_deep_link_authorization_codes_duplicate_parameters_and_wrong_targets() {
+        let label = "oauth-test-deep-link-reject";
+        let authorization = url::Url::parse(
+            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=deep-link-reject-state"
+        ).unwrap();
+        assert_eq!(inspect_browser_oauth_navigation(label, &authorization), Some("authorization_started"));
+
+        let code_callback = url::Url::parse(
+            "gamepilot://oauth/return?state=deep-link-reject-state&handoff=0123456789abcdef0123456789abcdef&code=must-not-accept"
+        ).unwrap();
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&code_callback), None);
+
+        let duplicate_state = url::Url::parse(
+            "gamepilot://oauth/return?state=deep-link-reject-state&state=other&handoff=0123456789abcdef0123456789abcdef"
+        ).unwrap();
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&duplicate_state), None);
+
+        let wrong_target = url::Url::parse(
+            "gamepilot://other/return?state=deep-link-reject-state&handoff=0123456789abcdef0123456789abcdef"
+        ).unwrap();
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&wrong_target), None);
+    }
+
+    #[test]
     fn rejects_oauth_redirect_mismatch_and_duplicate_security_parameters() {
         let expected = url::Url::parse("https://app.example.test/callback?tenant=1").unwrap();
         let wrong_origin = url::Url::parse("https://evil.example.test/callback?tenant=1&state=x&code=y").unwrap();
@@ -1088,9 +1183,36 @@ mod tests {
 }
 
 fn main() {
-    tauri::Builder::default()
-        .manage(ScrcpyProcessManager::default())
+    let builder = tauri::Builder::default();
+
+    // The single-instance plugin must be registered before deep-link handling.
+    // Windows/Linux forward the deep-link command-line argument to this callback.
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+        for argument in argv.iter().skip(1) {
+            handle_gamepilot_deep_link(app, argument);
+        }
+    }));
+
+    builder
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
+        .manage(ScrcpyProcessManager::default())
+        .setup(|app| {
+            let app_handle = app.handle().clone();
+            if let Some(urls) = app.deep_link().get_current()? {
+                for url in urls {
+                    handle_gamepilot_deep_link(&app_handle, url.as_str());
+                }
+            }
+
+            let app_handle = app.handle().clone();
+            app.deep_link().on_open_url(move |event| {
+                for url in event.urls() {
+                    handle_gamepilot_deep_link(&app_handle, url.as_str());
+                }
+            });
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![get_adb_snapshot, get_scrcpy_status, start_scrcpy, stop_scrcpy, adb_pair, adb_connect, adb_disconnect, get_adb_device_details, launch_target_game, install_target_game, uninstall_target_game, open_browser_url, open_browser_popup, open_external_url, browser_back, browser_forward, browser_reload, clear_browser_profile, clear_all_browser_profiles, close_browser_window])
         .run(tauri::generate_context!())
         .expect("error while running GamePilot");
