@@ -84,6 +84,8 @@ export function sanitizeHistoryUrl(input: string): string {
 
 export function createSharePayload(title: string, input: string): BrowserSharePayload {
   const url = normalizeWebUrl(input);
+  url.username = "";
+  url.password = "";
   for (const key of [...url.searchParams.keys()]) {
     if (CREDENTIAL_QUERY_KEYS.has(key.toLowerCase())) url.searchParams.delete(key);
   }
