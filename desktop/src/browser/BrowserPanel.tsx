@@ -77,6 +77,8 @@ export default function BrowserPanel() {
         state_mismatch: "网站 OAuth 回调 state 不匹配，已拒绝本次回调。",
         provider_error: "身份提供方返回授权错误。",
         missing_code: "OAuth 回调缺少授权码，已拒绝本次回调。",
+        handoff_received: "已收到网站返回凭据并通过本地校验；但服务端兑换和原始 WebView 登录态建立尚未实现，当前不能视为登录成功。",
+        session_established: "网站已在原始 WebView 中完成会话建立。",
       };
       setMessage(messages[payload.status] ?? "检测到 OAuth 回调，但校验未通过。");
     });
@@ -207,6 +209,7 @@ export default function BrowserPanel() {
       clearSiteProfiles();
       setHistory([]);
       setWindowLabel(null);
+      setSiteWindowLabels([]);
       setProfileOrigin(null);
       setMessage(`已删除 ${removed} 个网站配置档。所有网站需要重新登录；书签已保留。`);
     } catch (error) {
