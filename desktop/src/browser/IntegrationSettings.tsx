@@ -35,7 +35,6 @@ function parseHttpsEndpoint(value: string, label: string): URL {
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || privateIpv4 || ipLiteral) {
     throw new Error(label + "必须使用公开 DNS 域名，不能指向本机、IP 字面量或私有网络地址。");
   }
-  }
   return parsed;
 }
 
