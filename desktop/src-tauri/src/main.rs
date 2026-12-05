@@ -208,7 +208,7 @@ fn pending_browser_oauth() -> &'static Mutex<HashMap<String, PendingBrowserOAuth
 
 fn single_query_value<'a>(url: &'a url::Url, key: &str) -> Option<String> {
     let values: Vec<String> = url.query_pairs()
-        .filter(|(name, _)| name == key)
+        .filter(|(name, _)| name.as_ref() == key)
         .map(|(_, value)| value.into_owned())
         .collect();
     if values.len() == 1 { values.into_iter().next() } else { None }
@@ -217,7 +217,7 @@ fn single_query_value<'a>(url: &'a url::Url, key: &str) -> Option<String> {
 fn constant_time_eq(left: &str, right: &str) -> bool {
     if left.len() != right.len() { return false; }
     left.as_bytes().iter().zip(right.as_bytes())
-        .fold(0_u8, |difference, (a, b)| difference | (a ^ b)) == 0
+        .fold(0_u8, |difference, (a, b)| difference | (*a ^ *b)) == 0
 }
 
 fn redirect_target_matches(expected: &url::Url, actual: &url::Url) -> bool {
@@ -236,7 +236,7 @@ fn redirect_target_matches(expected: &url::Url, actual: &url::Url) -> bool {
 
     expected.query_pairs().all(|(key, value)| {
         let matches: Vec<String> = actual.query_pairs()
-            .filter(|(actual_key, actual_value)| actual_key == key && actual_value == value)
+            .filter(|(actual_key, actual_value)| actual_key.as_ref() == key.as_ref() && actual_value.as_ref() == value.as_ref())
             .map(|(_, actual_value)| actual_value.into_owned())
             .collect();
         matches.len() == 1
@@ -263,7 +263,7 @@ fn inspect_browser_oauth_navigation(label: &str, target: &url::Url) -> Option<&'
             if !callback_state.as_deref().is_some_and(|value| constant_time_eq(&current.state, value)) {
                 return Some("state_mismatch");
             }
-            if target.query_pairs().any(|(key, _)| key == "error") {
+            if target.query_pairs().any(|(key, _)| key.as_ref() == "error") {
                 return Some("provider_error");
             }
             if single_query_value(target, "code").is_none() {
