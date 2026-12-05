@@ -175,3 +175,34 @@ The Windows CI job runs the same Tauri icon generator before `cargo check`, beca
 - On acceptance, React receives only `handoff_received` and the originating browser label. The ticket is discarded by the current receiver. No website session is created yet.
 - **Next required integration:** define a website backend contract that redeems the opaque handoff ticket and establishes the session in the correct GamePilot WebView without exposing the ticket to React, logs, history, or browser URL state. Do not claim external OAuth/WeChat login is complete until this server-side contract and end-to-end tests exist.
 - Android App Links and iOS Universal Links remain separate platform work. Their HTTPS domain association files and release signing identities must be supplied before enabling them.
+
+## Website-owned external authorization handoff contract (design gate)
+
+External system-browser / WeChat authorization is supported only for a website that explicitly implements this contract. A generic website that has no GamePilot return integration continues to use its own in-WebView login or its official app; GamePilot must not infer or synthesize an integration from a redirect URL.
+
+### Trust and transaction creation
+
+- A site integration must be explicitly configured for the normalized website origin. The integration record supplies the exact HTTPS backend exchange endpoint and the allowed website origin. Neither endpoint nor origin may be taken from the incoming deep link.
+- The website backend owns the provider OAuth flow, validates the provider response, exchanges the provider code, and establishes the website-side authenticated identity. GamePilot never receives the provider authorization code or provider access/refresh tokens.
+- Before leaving the GamePilot WebView, native code creates a cryptographically random transaction identifier and state, binds both to the originating browser workspace and configured integration, and applies a ten-minute maximum local lifetime. State is single-use.
+- After the website backend has completed its own login, it creates an opaque, cryptographically random handoff ticket. The server stores only a hash of the ticket and binds it to the website user/session, configured integration audience, exact website origin, transaction/state, expiry (recommended no more than 60 seconds), and one-time-use status. A ticket is not a provider OAuth code and must not be a reusable website session credential.
+
+### Native redemption and WebView session establishment
+
+- The gamepilot://oauth/return callback remains a transport signal only. The native handler validates the registered route, exact pending state, transaction and ticket shape; it must never trust a callback-supplied API endpoint, origin, redirect URL, or cookie.
+- Native redemption must use HTTPS to the exact exchange endpoint from the previously approved site integration. The request must be bound to the pending transaction and integration audience. The server atomically consumes the ticket; replay, expiry, wrong origin, wrong integration, wrong state, or wrong transaction must fail.
+- The exchange response must not contain provider tokens or a general-purpose cookie export. The only permitted outcome is a narrowly scoped, short-lived, one-time website session-establishment challenge that the original website backend can redeem in the originating WebView context.
+- Session establishment must occur by an HTTPS POST to the configured website origin, with the website backend setting its own HttpOnly, Secure, appropriately SameSite cookie and returning a clean URL. The challenge must not be placed in a query string, fragment, browser history, React state, analytics, or logs.
+- The original WebView must be selected by the native transaction binding, not by a label supplied by the callback. The site backend must invalidate the challenge after one use and redirect to a clean same-site URL after setting the cookie.
+- If the platform WebView API cannot securely submit the one-time challenge as a POST in the correct WebView without exposing it to page JavaScript or URL/history, that platform must report handoff as unsupported. Do not fall back to copying cookies, injecting tokens into localStorage, or putting secrets in URLs.
+
+### Required failure behavior and audit data
+
+- A callback only emits handoff_received after local validation. It is not a login-success event. A separate session_established status may be emitted only after the originating WebView confirms the clean same-site completion and the website backend's one-time challenge has been consumed.
+- All failures are terminal for that transaction and clear its pending state. A new attempt requires a new user-initiated authorization.
+- Logs may contain a random internal transaction identifier, integration identifier, coarse status and timestamp only. Never log state, handoff ticket, challenge, provider code, cookie, or full callback URL.
+- Required tests: wrong integration/audience, wrong origin, wrong state, wrong transaction, expired ticket, replay, concurrent redemption race, challenge replay, cookie flags, clean redirect, WebView workspace binding, app restart, and no-secret-in-URL/history/log assertions.
+
+### Current implementation gap
+
+The current receiver consumes the local pending state and discards the ticket. It does not perform native HTTPS redemption, does not submit a POST challenge into the originating WebView, and does not establish a website session. The above is a contract and security gate, not a claim that those features exist. Before implementation, the site integration configuration schema and a concrete cooperating test website/backend must be added; otherwise there is no trustworthy endpoint to call.
