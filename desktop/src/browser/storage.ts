@@ -48,10 +48,15 @@ export function normalizeWebUrl(input: string): URL {
 
 export function classifyNavigation(input: string): { kind: "web" | "external" | "blocked"; url: string; reason?: string } {
   const value = input.trim();
-  if (/^(javascript|data|file|vbscript):/i.test(value)) {
-    return { kind: "blocked", url: value, reason: "出于安全原因，禁止打开此类地址。" };
+  const schemeMatch = value.match(/^([a-z][a-z\\d+.-]*):/i);
+  const isHostPort = /^(?:localhost|(?:[a-z0-9-]+\\.)+[a-z0-9-]+|\\d{1,3}(?:\\.\\d{1,3}){3}):\\d+(?:\\/|$)/i.test(value);
+  if (schemeMatch && !isHostPort) {
+    const scheme = schemeMatch[1].toLowerCase();
+    if (["mailto", "tel", "weixin"].includes(scheme)) return { kind: "external", url: value };
+    if (scheme !== "http" && scheme !== "https") {
+      return { kind: "blocked", url: value, reason: `出于安全原因，禁止打开 ${scheme}: 协议。` };
+    }
   }
-  if (/^(mailto|tel):/i.test(value)) return { kind: "external", url: value };
   try {
     const url = normalizeWebUrl(value);
     return { kind: "web", url: url.toString() };
