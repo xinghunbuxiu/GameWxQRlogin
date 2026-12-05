@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 
 type SiteIntegration = {
   id: string;
@@ -53,7 +53,7 @@ export default function IntegrationSettings() {
   const [integrations, setIntegrations] = useState<SiteIntegration[]>(() => readIntegrations());
   const [message, setMessage] = useState("集成配置只保存公开 HTTPS 地址，不保存 OAuth code、票据、Cookie 或访问令牌。");
 
-  const save = (event: React.FormEvent) => {
+  const save = (event: FormEvent) => {
     event.preventDefault();
     try {
       const normalizedOrigin = normalizeOrigin(origin);
