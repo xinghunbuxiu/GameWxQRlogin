@@ -112,7 +112,7 @@ export default function BrowserPanel() {
     setBusy(true);
     try {
       await invoke("clear_browser_profile", { origin });
-      clearHistoryForProfile(siteProfileId(target.url));
+      clearHistoryForProfile(siteProfileId(origin));
       setHistory(listHistory());
       setWindowLabel(null);
       setProfileOrigin(null);
