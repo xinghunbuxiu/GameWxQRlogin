@@ -52,3 +52,6 @@ jobs:
           npx tauri icon src-tauri/icons/icon.png --output src-tauri/icons
       - name: Check Rust backend
         run: cargo check --manifest-path desktop/src-tauri/Cargo.toml
+      - name: Run Rust unit tests
+        if: runner.os == 'Linux'
+        run: cargo test --manifest-path desktop/src-tauri/Cargo.toml
