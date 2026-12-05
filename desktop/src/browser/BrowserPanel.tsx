@@ -255,7 +255,6 @@ export default function BrowserPanel() {
           <button className="danger" disabled={busy} onClick={() => void clearAllSiteData()}>清除所有网站数据</button>
         </div>
         <div className="browser-capability-note"><b>微信网页兼容说明</b><span>GamePilot 使用 Windows WebView2 / macOS WKWebView，不是微信内置浏览器。普通 H5、网页 OAuth 和 Cookie 会话可以运行；依赖微信原生 JS Bridge（WeixinJSBridge）、微信扫码/支付/分享能力，或强制校验 MicroMessenger 的页面，必须通过真实微信客户端完成。我们不会仅伪造 User-Agent 或注入假的微信桥接对象来绕过校验，否则登录和支付可能失败或产生安全风险。</span></div>
-</div>
       </section>
     </div>
   </div>;
