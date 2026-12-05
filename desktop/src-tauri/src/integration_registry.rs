@@ -166,8 +166,34 @@ fn write_registry(path: &PathBuf, records: &[SiteIntegration]) -> Result<(), Str
     file.write_all(&bytes)
         .and_then(|_| file.sync_all())
         .map_err(|error| format!("无法持久化网站集成配置：{error}"))?;
+    #[cfg(not(windows))]
     fs::rename(&temporary, path)
         .map_err(|error| format!("无法原子更新网站集成配置：{error}"))?;
+
+    // Windows does not replace an existing destination with std::fs::rename.
+    // Keep a rollback copy while swapping the completed temporary file.
+    #[cfg(windows)]
+    {
+        let backup = path.with_extension("json.bak");
+        if backup.exists() {
+            fs::remove_file(&backup)
+                .map_err(|error| format!("无法清理旧配置备份：{error}"))?;
+        }
+        let had_previous = path.exists();
+        if had_previous {
+            fs::rename(path, &backup)
+                .map_err(|error| format!("无法备份旧网站集成配置：{error}"))?;
+        }
+        if let Err(error) = fs::rename(&temporary, path) {
+            if had_previous {
+                let _ = fs::rename(&backup, path);
+            }
+            return Err(format!("无法替换网站集成配置：{error}"));
+        }
+        if had_previous {
+            let _ = fs::remove_file(&backup);
+        }
+    }
     Ok(())
 }
 
