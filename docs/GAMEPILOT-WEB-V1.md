@@ -128,7 +128,7 @@ The first implementation opens one native window per normalized starting origin.
 - Desktop WebView can run ordinary H5, JavaScript, cookies and website-owned OAuth redirects.
 - It is not a WeChat embedded browser and does not expose WeChat's native `WeixinJSBridge`. Changing the User-Agent alone cannot implement WeChat scan, payment, share, mini-program, or other native bridge capabilities.
 - Do not inject a fake bridge or append `MicroMessenger` to the User-Agent. Such spoofing can break login/payment flows and misrepresent the security context.
-- When a website explicitly requires the real WeChat client, use an official WeChat client hand-off where the provider supports it; otherwise show a clear limitation and allow the user to copy/open the URL in WeChat.
+- When a website explicitly requires the real WeChat client, GamePilot provides a user-triggered action that copies the sanitized page URL and attempts to launch the official WeChat desktop client through the registered `weixin://` protocol. The user then pastes the link into WeChat and opens it there. This is an explicit hand-off, not an embedded WeChat session; it depends on the official client and protocol handler being installed.
 - Acceptance tests must include: plain H5 inside GamePilot, website OAuth round-trip inside GamePilot, a page that checks `MicroMessenger`, and a page that calls `WeixinJSBridge`. The latter two must not be reported as supported unless launched inside the genuine WeChat client.
 ## Desktop popup, external-link and download handling
 
