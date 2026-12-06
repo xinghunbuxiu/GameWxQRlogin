@@ -33,8 +33,9 @@ fn expected_https_host(origin: &str) -> Result<String, String> {
         .ok_or_else(|| "Cookie 目标 Host 无效。".to_string())
 }
 
-fn build_exact_host_cookie(cookie: &ValidatedSessionCookie) -> Result<Cookie<'static>, String> {
+fn build_exact_host_cookie(cookie: &ValidatedSessionCookie, expected_host: &str) -> Result<Cookie<'static>, String> {
     if !cookie.host_only
+        || !cookie.host.eq_ignore_ascii_case(expected_host)
         || cookie.host.is_empty()
         || cookie.host.starts_with('.')
         || cookie.path.is_empty()
@@ -101,7 +102,7 @@ pub fn install_host_only_cookies<R: Runtime>(
         {
             return Err("Cookie Host 或名称与原始网站不匹配。".to_string());
         }
-        prepared.push(build_exact_host_cookie(cookie)?);
+        prepared.push(build_exact_host_cookie(cookie, &expected_host)?);
     }
 
     let mut installed: Vec<(String, String)> = Vec::new();
@@ -147,7 +148,7 @@ mod tests {
 
     #[test]
     fn apple_cookie_mapping_uses_exact_host_without_leading_dot() {
-        let built = build_exact_host_cookie(&cookie("login.example.com")).unwrap();
+        let built = build_exact_host_cookie(&cookie("login.example.com"), "login.example.com").unwrap();
         assert_eq!(built.domain(), Some("login.example.com"));
         assert_eq!(built.path(), Some("/"));
         assert_eq!(built.secure(), Some(true));
@@ -160,11 +161,11 @@ mod tests {
     fn rejects_parent_domain_and_non_host_only_cookie() {
         let mut parent = cookie("login.example.com");
         parent.host = "example.com".to_string();
-        assert!(build_exact_host_cookie(&parent).is_ok());
+        assert!(build_exact_host_cookie(&parent, "login.example.com").is_err());
 
         let mut domain_cookie = cookie("login.example.com");
         domain_cookie.host_only = false;
-        assert!(build_exact_host_cookie(&domain_cookie).is_err());
+        assert!(build_exact_host_cookie(&domain_cookie, "login.example.com").is_err());
     }
 
     #[test]
@@ -172,7 +173,8 @@ mod tests {
         assert!(expected_https_host("http://login.example.com/").is_err());
         assert!(expected_https_host("https://login.example.com/path").is_err());
 
+        let expected = expected_https_host("https://login.example.com/").unwrap();
         let value = cookie("other.example.com");
-        assert!(value.host != expected_https_host("https://login.example.com/").unwrap());
+        assert!(build_exact_host_cookie(&value, &expected).is_err());
     }
 }
