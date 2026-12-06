@@ -1590,15 +1590,17 @@ mod tests {
             session_bootstrap_endpoint: "https://deep-link-expired.example.test/gamepilot/bootstrap".to_string(),
             profile_id: super::browser_profile_id(origin),
             callback_seen: false,
+            handoff_ticket: None,
+            handoff_received_at: None,
             created_at: std::time::Instant::now() - std::time::Duration::from_secs(601),
         });
 
         assert_eq!(
-            super::consume_pending_handoff(&mut pending, "expired-deep-link-state", resolve_test_integration),
+            super::consume_pending_handoff(&mut pending, "expired-deep-link-state", &"A".repeat(32), resolve_test_integration),
             Some((label.to_string(), "expired"))
         );
         assert_eq!(
-            super::consume_pending_handoff(&mut pending, "expired-deep-link-state", resolve_test_integration),
+            super::consume_pending_handoff(&mut pending, "expired-deep-link-state", &"A".repeat(32), resolve_test_integration),
             None
         );
     }
