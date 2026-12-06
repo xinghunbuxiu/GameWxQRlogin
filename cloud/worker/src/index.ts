@@ -86,6 +86,20 @@ const server = createServer(async (req, res) => {
     return;
   }
 
+  const actionMatch = url.pathname.match(/^\\/v1\\/sessions\\/([0-9a-f-]{36})\\/actions$/i);
+  if (req.method === "POST" && actionMatch) {
+    try {
+      const body = await readJson(req);
+      const event = await manager.executeAction(actionMatch[1]!, body);
+      send(res, event.outcome === "success" ? 200 : 502, { event });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "action failed";
+      const status = message === "session not found" ? 404 : 400;
+      send(res, status, { error: message });
+    }
+    return;
+  }
+
   const eventsMatch = url.pathname.match(/^\/v1\/sessions\/([0-9a-f-]{36})\/events$/i);
   if (req.method === "GET" && eventsMatch) {
     const events = manager.listEvents(eventsMatch[1]!);
