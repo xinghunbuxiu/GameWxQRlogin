@@ -409,36 +409,16 @@ fn clear_browser_oauth(label: &str) {
     }
 }
 
-/// Accepts only a website-issued, opaque handoff ticket. OAuth codes and tokens
-/// are deliberately not accepted by the app-link endpoint.
-fn consume_gamepilot_oauth_handoff<F>(
-    target: &url::Url,
+fn consume_pending_handoff<F>(
+    pending: &mut HashMap<String, PendingBrowserOAuth>,
+    state: &str,
     mut resolve_integration: F,
 ) -> Option<(String, &'static str)>
 where
     F: FnMut(&str) -> Option<integration_registry::SiteIntegration>,
 {
-    if target.scheme() != "gamepilot"
-        || target.host_str() != Some("oauth")
-        || target.path() != "/return"
-        || !target.username().is_empty()
-        || target.password().is_some()
-        || target.fragment().is_some()
-        || target.query_pairs().count() != 2
-        || target.query_pairs().any(|(key, _)| key.as_ref() == "code" || key.as_ref() == "access_token")
-    {
-        return None;
-    }
-
-    let state = single_query_value(target, "state")?;
-    let handoff = single_query_value(target, "handoff")?;
-    if state.is_empty() || state.len() > 512 || handoff.len() < 32 || handoff.len() > 2048 {
-        return None;
-    }
-
-    let mut pending = pending_browser_oauth().lock().ok()?;
     let matches: Vec<String> = pending.iter()
-        .filter(|(_, item)| constant_time_eq(&item.state, &state))
+        .filter(|(_, item)| constant_time_eq(&item.state, state))
         .map(|(label, _)| label.clone())
         .collect();
     if matches.len() != 1 {
@@ -468,6 +448,37 @@ where
     // Ticket redemption remains disabled until native transport and cookie-store
     // adapters enforce the complete network and session security contract.
     Some((label, "handoff_received"))
+}
+
+/// Accepts only a website-issued, opaque handoff ticket. OAuth codes and tokens
+/// are deliberately not accepted by the app-link endpoint.
+fn consume_gamepilot_oauth_handoff<F>(
+    target: &url::Url,
+    mut resolve_integration: F,
+) -> Option<(String, &'static str)>
+where
+    F: FnMut(&str) -> Option<integration_registry::SiteIntegration>,
+{
+    if target.scheme() != "gamepilot"
+        || target.host_str() != Some("oauth")
+        || target.path() != "/return"
+        || !target.username().is_empty()
+        || target.password().is_some()
+        || target.fragment().is_some()
+        || target.query_pairs().count() != 2
+        || target.query_pairs().any(|(key, _)| key.as_ref() == "code" || key.as_ref() == "access_token")
+    {
+        return None;
+    }
+
+    let state = single_query_value(target, "state")?;
+    let handoff = single_query_value(target, "handoff")?;
+    if state.is_empty() || state.len() > 512 || handoff.len() < 32 || handoff.len() > 2048 {
+        return None;
+    }
+
+    let mut pending = pending_browser_oauth().lock().ok()?;
+    consume_pending_handoff(&mut pending, &state, resolve_integration)
 }
 
 fn handle_gamepilot_deep_link(app: &tauri::AppHandle, raw_url: &str) {
@@ -1448,30 +1459,32 @@ mod tests {
 
     #[test]
     fn expired_deep_link_attempt_is_consumed_and_reported() {
-        let label = super::browser_window_label(&super::browser_profile_id("https://deep-link-expired.example.test"));
-        {
-            let mut pending = super::pending_browser_oauth().lock().unwrap();
-            pending.insert(label.to_string(), super::PendingBrowserOAuth {
-                state: "expired-deep-link-state".to_string(),
-                redirect_uri: url::Url::parse("https://deep-link-expired.example.test/callback").unwrap(),
-                integration_id: "a".repeat(64),
-                integration_version: 1,
-                integration_origin: "https://deep-link-expired.example.test".to_string(),
-                exchange_endpoint: "https://api.example.net/gamepilot/exchange".to_string(),
-                session_bootstrap_endpoint: "https://deep-link-expired.example.test/gamepilot/bootstrap".to_string(),
-                profile_id: super::browser_profile_id("https://deep-link-expired.example.test"),
-                callback_seen: false,
-                created_at: std::time::Instant::now() - std::time::Duration::from_secs(601),
-            });
-        }
-        let callback = url::Url::parse(
-            "gamepilot://oauth/return?state=expired-deep-link-state&handoff=0123456789abcdef0123456789abcdef"
-        ).unwrap();
+        // Use a private test map rather than the process-global pending registry:
+        // other parallel tests may legitimately prune expired global transactions.
+        let origin = "https://deep-link-expired.example.test";
+        let label = super::browser_window_label(&super::browser_profile_id(origin));
+        let mut pending = HashMap::new();
+        pending.insert(label.to_string(), super::PendingBrowserOAuth {
+            state: "expired-deep-link-state".to_string(),
+            redirect_uri: url::Url::parse("https://deep-link-expired.example.test/callback").unwrap(),
+            integration_id: "a".repeat(64),
+            integration_version: 1,
+            integration_origin: origin.to_string(),
+            exchange_endpoint: "https://api.example.net/gamepilot/exchange".to_string(),
+            session_bootstrap_endpoint: "https://deep-link-expired.example.test/gamepilot/bootstrap".to_string(),
+            profile_id: super::browser_profile_id(origin),
+            callback_seen: false,
+            created_at: std::time::Instant::now() - std::time::Duration::from_secs(601),
+        });
+
         assert_eq!(
-            super::consume_gamepilot_oauth_handoff(&callback, resolve_test_integration),
+            super::consume_pending_handoff(&mut pending, "expired-deep-link-state", resolve_test_integration),
             Some((label.to_string(), "expired"))
         );
-        assert_eq!(super::consume_gamepilot_oauth_handoff(&callback, resolve_test_integration), None);
+        assert_eq!(
+            super::consume_pending_handoff(&mut pending, "expired-deep-link-state", resolve_test_integration),
+            None
+        );
     }
 
 }
