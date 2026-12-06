@@ -42,6 +42,7 @@ A spoofed MicroMessenger User-Agent is not a WeChat runtime. WeixinJSBridge, WeC
 ## 4. Session and security invariants
 
 - One task/session receives a dedicated Playwright BrowserContext; no context sharing between users or tasks by default.
+- A session supports up to five pages/tabs inside that same context. Website-created popups are registered automatically; tab switching changes the active page used by navigation, actions and screenshots. All tabs inherit the same session cookies/storage and network request guard.
 - Browser process isolation may be strengthened by one worker process/container per trust boundary. Do not treat BrowserContext alone as a hostile-code sandbox.
 - Context storage state, cookies, OAuth tickets and credentials are secrets: encrypt at rest, never expose in ordinary API responses, logs, screenshots, traces or timeline payloads.
 - Trace/video capture must be configured and reviewed for sensitive form values, authorization headers, query strings and page content. Redaction is required before artifacts become user-visible.
