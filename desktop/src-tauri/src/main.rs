@@ -497,8 +497,16 @@ where
         pending.remove(label);
         return None;
     }
+    let integration_origin = current.integration_origin.clone();
+    let integration = match resolve_integration(&integration_origin) {
+        Some(integration) => integration,
+        None => {
+            pending.remove(label);
+            return None;
+        }
+    };
 
-    let integration = resolve_integration(&current.integration_origin)?;
+    let current = pending.get(label)?;
     if !pending_integration_matches(current, &integration)
         || !browser_label_matches_origin(label, &integration.origin)
     {
