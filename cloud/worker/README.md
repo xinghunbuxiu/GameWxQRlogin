@@ -21,8 +21,9 @@ The worker binds to loopback only and exposes:
 
 - `GET /health` — process health and Node version.
 - `POST /v1/sessions` — create a session with `{"profile":"android"}` or `{"profile":"iphone"}`.
+- `POST /v1/sessions/{uuid}/back` and `/forward` — traverse browser history.
 - `POST /v1/sessions/{uuid}` — navigate using `{"url":"https://example.com/"}`.
-- `POST /v1/sessions/{uuid}/actions` — run one bounded action: `click`, `fill`, `type`, `scroll`, `wait` or `select`. Example: `{"type":"click","selector":"button#continue"}`. Input actions use a `value` field; optional `timeoutMs` is clamped to 250–10000 ms. Selectors are CSS only, limited to 256 characters; values are limited to 2048 characters.
+- `POST /v1/sessions/{uuid}/actions` — run one bounded action: `click`, `fill`, `type`, `scroll`, `wait`, `select`, `press`, `click_at`, `drag` or `wheel`. `wheel` accepts integer `deltaX`/`deltaY` values from -2000 to 2000 (not both zero); positive values scroll right/down and negative values scroll left/up. Example: `{"type":"click","selector":"button#continue"}`. Input actions use a `value` field; optional `timeoutMs` is clamped to 250–10000 ms. Selectors are CSS only, limited to 256 characters; values are limited to 2048 characters.
 - `GET /v1/sessions/{uuid}/events` — retrieve the bounded in-memory action timeline.
 - `GET /v1/sessions/{uuid}/screenshot` — capture the active page as a JPEG; requires the Worker bearer token and an existing session.
 - `POST /v1/sessions/{uuid}/close` — close the session and finalize its Trace.
