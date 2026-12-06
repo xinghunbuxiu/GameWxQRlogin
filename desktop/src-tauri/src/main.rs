@@ -231,6 +231,7 @@ struct PendingBrowserOAuth {
     exchange_endpoint: String,
     session_bootstrap_endpoint: String,
     profile_id: [u8; 16],
+    callback_seen: bool,
     created_at: Instant,
 }
 
@@ -332,17 +333,21 @@ where
             }
             pending.remove(label);
         } else if redirect_target_matches(&current.redirect_uri, target) {
-            let current = pending.remove(label)?;
             let callback_state = single_query_value(target, "state");
             if !callback_state.as_deref().is_some_and(|value| constant_time_eq(&current.state, value)) {
+                pending.remove(label);
                 return Some("state_mismatch");
             }
             if target.query_pairs().any(|(key, _)| key.as_ref() == "error") {
+                pending.remove(label);
                 return Some("provider_error");
             }
             if single_query_value(target, "code").is_none() {
+                pending.remove(label);
                 return Some("missing_code");
             }
+            let Some(current) = pending.get_mut(label) else { return None; };
+            current.callback_seen = true;
             return Some("validated");
         }
     }
@@ -383,6 +388,7 @@ where
         exchange_endpoint: integration.exchange_endpoint,
         session_bootstrap_endpoint: integration.session_bootstrap_endpoint,
         profile_id,
+        callback_seen: false,
         created_at: Instant::now(),
     });
     Some("authorization_started")
@@ -431,10 +437,17 @@ where
     }
 
     let label = matches.into_iter().next()?;
-    let current = pending.remove(&label)?;
-    if current.created_at.elapsed() > Duration::from_secs(600) {
+    let candidate = pending.get(&label)?;
+    if candidate.created_at.elapsed() > Duration::from_secs(600) {
+        pending.remove(&label);
         return Some((label, "expired"));
     }
+    // A handoff is accepted only after the registered website callback was
+    // observed and its state/code parameters were validated in this WebView.
+    if !candidate.callback_seen {
+        return None;
+    }
+    let current = pending.remove(&label)?;
 
     let Some(integration) = resolve_integration(&current.integration_origin) else {
         return Some((label, "integration_changed"));
@@ -1236,6 +1249,11 @@ mod tests {
         assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
 
         let callback = url::Url::parse(
+            "https://app.example.test/callback?state=deep-link-state&code=one-time-code"
+        ).unwrap();
+        assert_eq!(inspect_browser_oauth_navigation(&label, &callback, resolve_test_integration), Some("validated"));
+
+        let callback = url::Url::parse(
             "gamepilot://oauth/return?state=deep-link-state&handoff=0123456789abcdef0123456789abcdef"
         ).unwrap();
         assert_eq!(super::consume_gamepilot_oauth_handoff(&callback, resolve_test_integration), Some((label.to_string(), "handoff_received")));
@@ -1316,6 +1334,11 @@ mod tests {
             "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=deep-link-version-state"
         ).unwrap();
         assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
+
+        let callback = url::Url::parse(
+            "https://app.example.test/callback?state=deep-link-version-state&code=one-time-code"
+        ).unwrap();
+        assert_eq!(inspect_browser_oauth_navigation(&label, &callback, resolve_test_integration), Some("validated"));
 
         let handoff = url::Url::parse(
             "gamepilot://oauth/return?state=deep-link-version-state&handoff=0123456789abcdef0123456789abcdef"
@@ -1409,6 +1432,7 @@ mod tests {
                 exchange_endpoint: "https://api.example.net/gamepilot/exchange".to_string(),
                 session_bootstrap_endpoint: "https://app.example.test/gamepilot/bootstrap".to_string(),
                 profile_id: super::browser_profile_id("https://app.example.test"),
+                callback_seen: false,
                 created_at: std::time::Instant::now() - std::time::Duration::from_secs(601),
             });
         }
