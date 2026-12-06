@@ -167,7 +167,8 @@ export class SessionManager {
     let outcome: TimelineEvent["outcome"] = "success";
     let errorMessage: string | undefined;
     try {
-      const locator = session.page.locator(action.selector).first();
+      const locator = session.page.locator(`css=${action.selector}`);
+      if (await locator.count() !== 1) throw new Error("selector must match exactly one element");
       await locator.waitFor({ state: "visible", timeout });
       switch (action.type) {
         case "click": await locator.click({ timeout }); break;
