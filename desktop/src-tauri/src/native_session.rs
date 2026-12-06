@@ -113,11 +113,30 @@ pub async fn exchange_handoff_ticket(
 
 /// Performs the one-shot session Bootstrap call and validates every cookie
 /// against the website origin host. Cookie installation is a separate step.
+fn validate_bootstrap_endpoint_host(endpoint: &str, expected_host: &str) -> Result<(), String> {
+    if !is_canonical_dns_host(expected_host) {
+        return Err("网站会话 Cookie 的目标 Host 无效。".to_string());
+    }
+    let parsed = url::Url::parse(endpoint)
+        .map_err(|_| "网站 Bootstrap endpoint 无效。".to_string())?;
+    if parsed.scheme() != "https"
+        || parsed.host_str() != Some(expected_host)
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return Err("网站 Bootstrap endpoint 必须与原始网站 Host 完全一致。".to_string());
+    }
+    Ok(())
+}
+
+/// Performs the one-shot session Bootstrap call and validates every cookie
+/// against the exact HTTPS website origin host. Cookie installation is separate.
 pub async fn bootstrap_session(
     endpoint: &str,
     expected_host: &str,
     challenge: &str,
 ) -> Result<Vec<ValidatedSessionCookie>, String> {
+    validate_bootstrap_endpoint_host(endpoint, expected_host)?;
     if !is_base64url_token(challenge, 32, 512) {
         return Err("网站 Bootstrap challenge 格式无效。".to_string());
     }
@@ -431,6 +450,27 @@ mod tests {
         let mut response = exchange_response();
         response.expires_at = 1_700_000_121;
         assert!(validate_exchange_response(response, "integration-123", "https://app.example.com", "oauth-state-123", 1_700_000_000).is_err());
+    }
+
+    #[test]
+    fn bootstrap_endpoint_must_match_exact_https_website_host() {
+        assert!(validate_bootstrap_endpoint_host(
+            "https://app.example.com/api/session/bootstrap",
+            "app.example.com",
+        ).is_ok());
+        for endpoint in [
+            "http://app.example.com/api/session/bootstrap",
+            "https://example.com/api/session/bootstrap",
+            "https://sub.app.example.com/api/session/bootstrap",
+            "https://user@app.example.com/api/session/bootstrap",
+            "https://user:pass@app.example.com/api/session/bootstrap",
+        ] {
+            assert!(validate_bootstrap_endpoint_host(endpoint, "app.example.com").is_err(), "{endpoint}");
+        }
+        assert!(validate_bootstrap_endpoint_host(
+            "https://app.example.com/api/session/bootstrap",
+            "Example.com",
+        ).is_err());
     }
 
     #[test]
