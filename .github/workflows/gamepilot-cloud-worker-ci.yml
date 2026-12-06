@@ -8,10 +8,13 @@ on:
     paths:
       - "cloud/worker/**"
       - "cloud/console/**"
+      - "cloud/gateway/**"
       - ".github/workflows/gamepilot-cloud-worker-ci.yml"
   pull_request:
     paths:
       - "cloud/worker/**"
+      - "cloud/console/**"
+      - "cloud/gateway/**"
       - ".github/workflows/gamepilot-cloud-worker-ci.yml"
 
 permissions:
