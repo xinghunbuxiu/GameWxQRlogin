@@ -36,6 +36,10 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
       res.writeHead(201).end(JSON.stringify({ session: { sessionId, profile: body.profile, createdAt: "2026-01-01T00:00:00.000Z" } }));
       return;
     }
+    if (url.pathname.endsWith("/tabs") && req.method === "GET") { res.end(JSON.stringify({ tabs: [{ tabId: "223e4567-e89b-42d3-a456-426614174000", url: "https://example.com/", title: "Example", active: true }] })); return; }
+    if (url.pathname.endsWith("/tabs") && req.method === "POST") { res.writeHead(201).end(JSON.stringify({ tab: { tabId: "323e4567-e89b-42d3-a456-426614174000", url: "about:blank", title: "", active: true } })); return; }
+    if (url.pathname.includes("/tabs/") && url.pathname.endsWith("/activate")) { res.end(JSON.stringify({ tabs: [] })); return; }
+    if (url.pathname.includes("/tabs/") && url.pathname.endsWith("/close")) { res.end(JSON.stringify({ tabs: [] })); return; }
     if (url.pathname.endsWith("/events")) { res.end(JSON.stringify({ events: [] })); return; }
     if (url.pathname.endsWith("/screenshot")) { res.setHeader("content-type", "image/jpeg"); res.end(Buffer.from([0xff, 0xd8, 0xff, 0xd9])); return; }
     if (url.pathname.endsWith("/close")) { res.end(JSON.stringify({ closed: true })); return; }
@@ -68,6 +72,19 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   assert.equal(screenshot.headers.get("content-type"), "image/jpeg");
   const throttledScreenshot = await fetch(base + "/api/gamepilot/sessions/123e4567-e89b-42d3-a456-426614174000/screenshot", { headers });
   assert.equal(throttledScreenshot.status, 429);
+  const tabsUrl = base + "/api/gamepilot/sessions/123e4567-e89b-42d3-a456-426614174000/tabs";
+  const tabs = await fetch(tabsUrl, { headers });
+  assert.equal(tabs.status, 200);
+  assert.equal((await tabs.json()).tabs[0].active, true);
+  const newTab = await fetch(tabsUrl, { method: "POST", headers });
+  assert.equal(newTab.status, 201);
+  const tabId = "223e4567-e89b-42d3-a456-426614174000";
+  const activated = await fetch(tabsUrl + "/" + tabId + "/activate", { method: "POST", headers });
+  assert.equal(activated.status, 200);
+  const tabClosed = await fetch(tabsUrl + "/" + tabId + "/close", { method: "POST", headers });
+  assert.equal(tabClosed.status, 200);
+  const missingTabs = await fetch(base + "/api/gamepilot/sessions/423e4567-e89b-42d3-a456-426614174000/tabs", { headers });
+  assert.equal(missingTabs.status, 404);
   const events = await fetch(base + "/api/gamepilot/sessions/123e4567-e89b-42d3-a456-426614174000/events", { headers });
   assert.equal(events.status, 200);
   const closed = await fetch(base + "/api/gamepilot/sessions/123e4567-e89b-42d3-a456-426614174000/close", { method: "POST", headers });
