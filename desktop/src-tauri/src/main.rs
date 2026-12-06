@@ -482,7 +482,7 @@ fn handle_gamepilot_deep_link(app: &tauri::AppHandle, raw_url: &str) {
 
 fn browser_window_label(profile: &[u8; 16]) -> String {
     let mut label = String::from("gamepilot-web-");
-    for byte in profile.iter().take(8) {
+    for byte in profile.iter() {
         label.push_str(&format!("{byte:02x}"));
     }
     label
