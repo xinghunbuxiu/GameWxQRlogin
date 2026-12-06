@@ -181,3 +181,9 @@ References:
 - Endpoint validation rejects non-HTTPS URLs, IP literals, URL credentials, query strings and fragments.
 
 The transport is currently a native Rust helper only. It is not invoked by the OAuth/deep-link receiver, and no ticket or challenge is sent over the network. The header-preserving API `post_json_bounded_with_headers` returns each Set-Cookie field independently; it does not combine them with commas and does not automatically install cookies. The JSON-only compatibility API rejects unexpected Set-Cookie fields. A unit test verifies that two Set-Cookie fields remain separate. Its current unit tests cover endpoint policy, client construction, and header preservation; mock HTTPS integration tests for redirect responses, oversized streamed bodies, TLS hostname mismatch, DNS rebinding and timeout behavior are still required before enabling redemption. Do not treat the presence of this module as proof of production SSRF resistance or end-to-end authorization.
+
+
+### Opaque handoff ticket input validation (2026-12-06)
+
+- The desktop deep-link receiver now validates the ticket as a 32–2048 character base64url token (A-Z, a-z, 0-9, underscore, hyphen) before accepting the callback. Percent-decoded separators, padding, whitespace and other punctuation are rejected.
+- This is input-shape validation only. The receiver still does not redeem, persist, emit or log the ticket; native ticket exchange remains disabled until a cooperating backend protocol and cookie-store adapter are implemented and tested.
