@@ -1401,9 +1401,9 @@ mod tests {
         ).unwrap();
         assert_eq!(super::consume_gamepilot_oauth_handoff(&no_pending, resolve_test_integration), None);
 
-        let label = super::browser_window_label(&super::browser_profile_id("https://app.example.test"));
+        let label = super::browser_window_label(&super::browser_profile_id("https://deep-link-no-pending.example.test"));
         let authorization = url::Url::parse(
-            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=unknown-query-state"
+            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fdeep-link-no-pending.example.test%2Fcallback&state=unknown-query-state"
         ).unwrap();
         assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
 
@@ -1421,9 +1421,9 @@ mod tests {
 
     #[test]
     fn rejects_deep_link_empty_oversized_ticket_and_fragment() {
-        let label = super::browser_window_label(&super::browser_profile_id("https://app.example.test"));
+        let label = super::browser_window_label(&super::browser_profile_id("https://deep-link-ticket-bounds.example.test"));
         let authorization = url::Url::parse(
-            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=ticket-bounds-state"
+            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fdeep-link-ticket-bounds.example.test%2Fcallback&state=ticket-bounds-state"
         ).unwrap();
         assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
 
@@ -1447,18 +1447,18 @@ mod tests {
 
     #[test]
     fn expired_deep_link_attempt_is_consumed_and_reported() {
-        let label = super::browser_window_label(&super::browser_profile_id("https://app.example.test"));
+        let label = super::browser_window_label(&super::browser_profile_id("https://deep-link-expired.example.test"));
         {
             let mut pending = super::pending_browser_oauth().lock().unwrap();
             pending.insert(label.to_string(), super::PendingBrowserOAuth {
                 state: "expired-deep-link-state".to_string(),
-                redirect_uri: url::Url::parse("https://app.example.test/callback").unwrap(),
+                redirect_uri: url::Url::parse("https://deep-link-expired.example.test/callback").unwrap(),
                 integration_id: "a".repeat(64),
                 integration_version: 1,
-                integration_origin: "https://app.example.test".to_string(),
+                integration_origin: "https://deep-link-expired.example.test".to_string(),
                 exchange_endpoint: "https://api.example.net/gamepilot/exchange".to_string(),
-                session_bootstrap_endpoint: "https://app.example.test/gamepilot/bootstrap".to_string(),
-                profile_id: super::browser_profile_id("https://app.example.test"),
+                session_bootstrap_endpoint: "https://deep-link-expired.example.test/gamepilot/bootstrap".to_string(),
+                profile_id: super::browser_profile_id("https://deep-link-expired.example.test"),
                 callback_seen: false,
                 created_at: std::time::Instant::now() - std::time::Duration::from_secs(601),
             });
