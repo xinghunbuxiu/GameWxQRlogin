@@ -69,6 +69,43 @@ fn is_base64url_token(value: &str, min: usize, max: usize) -> bool {
         })
 }
 
+/// Redeems a single-use website ticket over the bounded native HTTPS transport.
+/// The caller must atomically take the pending transaction before invoking this;
+/// this function never retries and never installs cookies.
+pub async fn exchange_handoff_ticket(
+    endpoint: &str,
+    integration_id: &str,
+    origin: &str,
+    state: &str,
+    ticket: &str,
+    now_unix_seconds: u64,
+) -> Result<String, String> {
+    let request = ExchangeRequest {
+        protocol_version: 1,
+        integration_id,
+        origin,
+        state,
+        ticket,
+    };
+    let body = serde_json::to_vec(&request)
+        .map_err(|_| "无法构造 Ticket Exchange 请求。".to_string())?;
+    let response_body = crate::native_transport::post_json_exchange(
+        endpoint,
+        &body,
+        MAX_EXCHANGE_RESPONSE_BYTES,
+    ).await?;
+
+    let response: ExchangeResponse = serde_json::from_slice(&response_body)
+        .map_err(|_| "Ticket Exchange 响应 JSON 无效或包含未知字段。".to_string())?;
+    validate_exchange_response(
+        response,
+        integration_id,
+        origin,
+        state,
+        now_unix_seconds,
+    )
+}
+
 pub fn validate_exchange_response(
     response: ExchangeResponse,
     integration_id: &str,
