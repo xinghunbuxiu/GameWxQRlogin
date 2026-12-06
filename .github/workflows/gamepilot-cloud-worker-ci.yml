@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/gamepilot-playwright-cloud
+      - feature/gamepilot-playwright-cloud-v1
     paths:
       - "cloud/worker/**"
       - ".github/workflows/gamepilot-cloud-worker-ci.yml"
