@@ -249,8 +249,10 @@ fn parse_browser_url(value: &str) -> Result<url::Url, String> {
 
 fn sanitize_browser_event_url(url: &url::Url) -> String {
     const SENSITIVE_QUERY_KEYS: &[&str] = &[
-        "code", "state", "token", "access_token", "refresh_token", "id_token",
-        "auth", "authorization", "ticket", "signature",
+        "code", "auth_code", "code_verifier", "state", "nonce", "token",
+        "access_token", "refresh_token", "id_token", "oauth_token",
+        "auth", "authorization", "ticket", "handoff", "session", "session_id",
+        "jwt", "secret", "client_secret", "api_key", "key", "signature", "sig",
     ];
 
     let mut safe = url.clone();
@@ -1353,7 +1355,7 @@ mod tests {
     #[test]
     fn browser_page_event_urls_never_expose_oauth_or_credential_parameters() {
         let url = url::Url::parse(
-            "https://user:password@example.test/callback?keep=1&code=secret-code&state=secret-state&access_token=secret-token#fragment"
+            "https://user:password@example.test/callback?keep=1&code=secret-code&state=secret-state&access_token=secret-token&handoff=secret-handoff&client_secret=secret-value#fragment"
         ).unwrap();
         assert_eq!(
             super::sanitize_browser_event_url(&url),
