@@ -140,6 +140,35 @@ Rust now exposes an internal `find_site_integration_by_origin` lookup that norma
 The pending transaction remains process-memory-only. The label/profile-key binding is groundwork for pinning the actual native WebView handle and data store; it does not establish platform storage isolation by itself. The website-issued one-time handoff ticket remains authoritative when authorization completes in an external browser or genuine WeChat client, so local observation of the website callback is not required.
 
 
+## Tauri 2.13 native cookie API assessment (2026-12-06)
+
+The desktop branch pins Tauri 2.13.0. Its Rust `WebviewWindow` API exposes:
+
+- `set_cookie(Cookie<'_>)` and `delete_cookie(Cookie<'_>)` for the window's WebView cookie store.
+- `cookies_for_url(Url)` for inspecting cookies applicable to a URL, including HttpOnly and Secure cookies.
+- The Cookie type is re-exported from Tauri's runtime and backed by the `cookie` crate.
+
+This is a viable desktop adapter surface, but the existence of these methods is not proof that all Set-Cookie semantics survive conversion. The adapter must map only the validated fields and must be tested against actual WebView engines before being enabled.
+
+Important platform constraints:
+
+| Target | Tauri 2.13 profile isolation | Cookie API / implementation gate |
+| --- | --- | --- |
+| Windows / WebView2 | Supported with WebView2 Runtime 101+ | Use the originating WebviewWindow. Cookie inspection can deadlock when called synchronously; perform it only from an async command or a separate thread. Verify host-only semantics and all flags at runtime. |
+| macOS / WKWebView | Supported on macOS 14+ | Use the originating WKWebsiteDataStore. Verify host-only semantics, persistence and flags at runtime. |
+| iOS / WKWebView | Supported on iOS 17+ through the native profile identifier | Requires a separate mobile adapter and device tests; not implemented in this desktop branch. |
+| Linux / WebKitGTK | Tauri profile_identifier unsupported | Do not claim per-site isolation. Cookie adapter remains gated on a proven isolation design. |
+| Android / Android WebView | Tauri profile_identifier unsupported; generic Wry cookie inspection is documented as unsupported | Android CookieManager is process-wide. A dedicated isolated data-directory/process design and native adapter are required; not implemented here. |
+
+For Windows, avoid calling `cookies()` or `cookies_for_url()` from a synchronous Tauri command or event handler. The WebView2 deadlock warning is documented by Tauri. The installation path must still use the original window's WebView and must not enumerate/export existing cookies.
+
+The server's host-only requirement is especially important: the generic cookie representation and platform APIs must be verified to preserve the absence of a Domain attribute. If the target API can only create a domain-scoped cookie, that platform must reject the handoff rather than silently widening the cookie scope.
+
+References:
+- Tauri 2.13 WebviewWindow cookie APIs: https://docs.rs/tauri/2.13.0/tauri/webview/struct.WebviewWindow.html
+- Tauri 2.13 profile identifier platform support: https://docs.rs/tauri/2.13.0/tauri/webview/struct.WebviewWindowBuilder.html
+- Tauri Webview cookie API and Windows deadlock note: https://docs.rs/tauri/2.13.0/tauri/webview/struct.Webview.html
+
 ## Native HTTPS transport foundation (implemented, not yet wired to OAuth)
 
 `desktop/src-tauri/src/native_transport.rs` now contains an isolated native POST transport:
@@ -151,4 +180,4 @@ The pending transaction remains process-memory-only. The label/profile-key bindi
 - Rejects non-2xx responses (including redirects) before reading their response bodies, and enforces request and streamed response body bounds; it does not trust Content-Length as the only size check. A stream-read failure clears the accumulated response buffer.
 - Endpoint validation rejects non-HTTPS URLs, IP literals, URL credentials, query strings and fragments.
 
-The transport is currently a native Rust helper only. It is not invoked by the OAuth/deep-link receiver, and no ticket or challenge is sent over the network. Its current unit tests cover endpoint policy and client construction; mock HTTPS integration tests for redirect responses, oversized streamed bodies, TLS hostname mismatch, DNS rebinding and timeout behavior are still required before enabling redemption. Do not treat the presence of this module as proof of production SSRF resistance or end-to-end authorization.
+The transport is currently a native Rust helper only. It is not invoked by the OAuth/deep-link receiver, and no ticket or challenge is sent over the network. The header-preserving API `post_json_bounded_with_headers` returns each Set-Cookie field independently; it does not combine them with commas and does not automatically install cookies. The JSON-only compatibility API rejects unexpected Set-Cookie fields. A unit test verifies that two Set-Cookie fields remain separate. Its current unit tests cover endpoint policy, client construction, and header preservation; mock HTTPS integration tests for redirect responses, oversized streamed bodies, TLS hostname mismatch, DNS rebinding and timeout behavior are still required before enabling redemption. Do not treat the presence of this module as proof of production SSRF resistance or end-to-end authorization.
