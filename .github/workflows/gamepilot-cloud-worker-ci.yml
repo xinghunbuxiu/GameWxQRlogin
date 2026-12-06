@@ -32,3 +32,18 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npx playwright install --with-deps chromium webkit
       - run: npm test
+
+  console-build:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: cloud/console
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cloud/console/package.json
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
