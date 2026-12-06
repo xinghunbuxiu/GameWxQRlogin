@@ -1324,7 +1324,7 @@ mod tests {
     fn invalidates_pending_oauth_when_integration_version_changes() {
         let label = super::browser_window_label(&super::browser_profile_id("https://version-change.example.test"));
         let authorization = url::Url::parse(
-            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=version-bound-state"
+            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fversion-change.example.test%2Fcallback&state=version-bound-state"
         ).unwrap();
         assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
 
@@ -1344,7 +1344,7 @@ mod tests {
     fn invalidates_pending_oauth_when_integration_is_deleted() {
         let label = super::browser_window_label(&super::browser_profile_id("https://deleted-site.example.test"));
         let authorization = url::Url::parse(
-            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=deleted-integration-state"
+            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fdeleted-site.example.test%2Fcallback&state=deleted-integration-state"
         ).unwrap();
         assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
 
@@ -1358,7 +1358,7 @@ mod tests {
     fn deep_link_revalidates_integration_version_before_handoff_acceptance() {
         let label = super::browser_window_label(&super::browser_profile_id("https://deep-link-version.example.test"));
         let authorization = url::Url::parse(
-            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=deep-link-version-state"
+            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fdeep-link-version.example.test%2Fcallback&state=deep-link-version-state"
         ).unwrap();
         assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
 
