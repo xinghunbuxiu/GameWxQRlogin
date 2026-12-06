@@ -118,3 +118,7 @@ The desktop prototype no longer treats React localStorage as the source of truth
 - The registry is capped at 100 records and 256 KiB. Writes use a completed temporary file and replacement/rollback handling for Windows.
 
 This is a trust-boundary improvement, not a complete SSRF defense. DNS resolution, rebinding, address pinning, redirect policy, TLS validation, request timeouts, response bounds, and endpoint re-validation at request time remain mandatory before native network redemption is enabled. The registry also does not yet bind approved integration versions to pending authorization transactions; that binding must be added before ticket redemption.
+
+### Implementation note — origin lookup groundwork
+
+Rust now exposes an internal `find_site_integration_by_origin` lookup that normalizes an HTTPS origin and resolves it only from the Rust-owned registry. It rejects non-origin URLs and applies the registry's existing host validation. This helper is groundwork only: the current `PendingBrowserOAuth` flow does **not yet** capture or revalidate integration ID/version, and ticket redemption remains disabled. The next implementation step is to make transaction creation, callback consumption and deep-link consumption use this lookup and pin the returned record version plus the originating WebView profile.
