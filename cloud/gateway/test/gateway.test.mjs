@@ -36,7 +36,8 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
       res.writeHead(201).end(JSON.stringify({ session: { sessionId, profile: body.profile, createdAt: "2026-01-01T00:00:00.000Z" } }));
       return;
     }
-    if (url.pathname.endsWith("/events")) { res.end(JSON.stringify({ events: [] })); return; }\n    if (url.pathname.endsWith("/screenshot")) { res.setHeader("content-type", "image/jpeg"); res.end(Buffer.from([0xff, 0xd8, 0xff, 0xd9])); return; }
+    if (url.pathname.endsWith("/events")) { res.end(JSON.stringify({ events: [] })); return; }
+    if (url.pathname.endsWith("/screenshot")) { res.setHeader("content-type", "image/jpeg"); res.end(Buffer.from([0xff, 0xd8, 0xff, 0xd9])); return; }
     if (url.pathname.endsWith("/close")) { res.end(JSON.stringify({ closed: true })); return; }
     res.end(JSON.stringify({ event: { outcome: "success" } }));
   });
@@ -62,7 +63,10 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   const created = await fetch(base + "/api/gamepilot/sessions", { method: "POST", headers, body: JSON.stringify({ profile: "android" }) });
   assert.equal(created.status, 201);
   assert.equal((await created.json()).session.profile, "android");
-  const screenshot = await fetch(base + "/api/gamepilot/sessions/123e4567-e89b-42d3-a456-426614174000/screenshot", { headers });\n  assert.equal(screenshot.status, 200);\n  assert.equal(screenshot.headers.get("content-type"), "image/jpeg");\n  const events = await fetch(base + "/api/gamepilot/sessions/123e4567-e89b-42d3-a456-426614174000/events", { headers });
+  const screenshot = await fetch(base + "/api/gamepilot/sessions/123e4567-e89b-42d3-a456-426614174000/screenshot", { headers });
+  assert.equal(screenshot.status, 200);
+  assert.equal(screenshot.headers.get("content-type"), "image/jpeg");
+  const events = await fetch(base + "/api/gamepilot/sessions/123e4567-e89b-42d3-a456-426614174000/events", { headers });
   assert.equal(events.status, 200);
   const closed = await fetch(base + "/api/gamepilot/sessions/123e4567-e89b-42d3-a456-426614174000/close", { method: "POST", headers });
   assert.equal(closed.status, 200);
