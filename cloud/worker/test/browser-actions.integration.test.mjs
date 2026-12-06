@@ -120,6 +120,9 @@ test("popup pages are registered, switchable and capped per session", { timeout:
     for (let i = 0; i < 4; i++) await manager.createTab(session.sessionId);
     assert.equal((await manager.listTabs(session.sessionId)).length, 5);
     await assert.rejects(() => manager.createTab(session.sessionId), /tab capacity reached/);
+    const remaining = await manager.listTabs(session.sessionId);
+    for (const tab of remaining.filter(item => item.tabId !== firstId)) await manager.closeTab(session.sessionId, tab.tabId);
+    assert.equal((await manager.listTabs(session.sessionId)).length, 1);
     await assert.rejects(() => manager.closeTab(session.sessionId, firstId), /cannot close the last tab/);
   } finally {
     if (session) await manager.close(session.sessionId);
