@@ -40,12 +40,12 @@ export class SessionManager {
     const context = await browser.newContext({ ...descriptor });
     const sessionId = randomUUID();
     const artifactDirectory = resolve(ARTIFACT_ROOT, sessionId);
-    await mkdir(artifactDirectory, { recursive: true, mode: 0o700 });
 
     try {
+      await mkdir(artifactDirectory, { recursive: true, mode: 0o700 });
       await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
     } catch (error) {
-      await context.close();
+      await context.close().catch(() => undefined);
       throw error;
     }
 
@@ -60,19 +60,22 @@ export class SessionManager {
     return summary;
   }
 
-  async close(sessionId: string): Promise<{ closed: boolean; tracePath?: string }> {
+  async close(sessionId: string): Promise<{ closed: boolean; traceStored?: boolean }> {
     const session = this.sessions.get(sessionId);
     if (!session) return { closed: false };
 
     // Remove first so a repeated close cannot race and finalize the same trace twice.
     this.sessions.delete(sessionId);
     const tracePath = resolve(session.artifactDirectory, "trace.zip");
+    let traceStored = false;
     try {
       await session.context.tracing.stop({ path: tracePath });
+      traceStored = true;
     } finally {
       await session.context.close().catch(() => undefined);
     }
-    return { closed: true, tracePath };
+    // Never return a host filesystem path to the API caller.
+    return { closed: true, traceStored };
   }
 
   get(sessionId: string): SessionSummary | undefined {
@@ -90,8 +93,7 @@ export class SessionManager {
   async shutdown(): Promise<void> {
     const ids = [...this.sessions.keys()];
     await Promise.all(ids.map(id => this.close(id).catch(() => ({ closed: false }))));
-    const browsers = [...this.browserPromises.values()];
-    const resolved = await Promise.allSettled(browsers);
+    const resolved = await Promise.allSettled([...this.browserPromises.values()]);
     await Promise.all(resolved.flatMap(result =>
       result.status === "fulfilled" ? [result.value.close().catch(() => undefined)] : []
     ));
