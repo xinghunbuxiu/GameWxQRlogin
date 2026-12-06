@@ -454,7 +454,7 @@ where
 /// are deliberately not accepted by the app-link endpoint.
 fn consume_gamepilot_oauth_handoff<F>(
     target: &url::Url,
-    mut resolve_integration: F,
+    resolve_integration: F,
 ) -> Option<(String, &'static str)>
 where
     F: FnMut(&str) -> Option<integration_registry::SiteIntegration>,
