@@ -204,22 +204,18 @@ pub async fn post_json_bounded_with_headers(
     Ok((status, body, cookies))
 }
 
-/// Ticket Exchange is deliberately stricter than the generic transport:
-/// exactly HTTP 200, application/json (optional UTF-8 charset), and no cookies.
-pub async fn post_json_exchange(
-    endpoint: &str,
-    request_body: &[u8],
-    max_response_bytes: usize,
-) -> Result<Vec<u8>, String> {
-    let (status, body, cookies, content_type) =
-        post_json_with_metadata(endpoint, request_body, max_response_bytes).await?;
+fn validate_exchange_response_metadata(
+    status: u16,
+    cookies: &[String],
+    content_type: Option<&str>,
+) -> Result<(), String> {
     if status != 200 {
         return Err("Ticket Exchange 必须返回 HTTP 200。".to_string());
     }
     if !cookies.is_empty() {
         return Err("Ticket Exchange 禁止返回 Set-Cookie。".to_string());
     }
-    let valid_content_type = content_type.as_deref().is_some_and(|value| {
+    let valid_content_type = content_type.is_some_and(|value| {
         let mut parts = value.split(';');
         let media_type = parts.next().unwrap_or("").trim();
         let parameters: Vec<&str> = parts.map(str::trim).collect();
@@ -232,6 +228,19 @@ pub async fn post_json_exchange(
     if !valid_content_type {
         return Err("Ticket Exchange 必须返回 application/json（UTF-8）。".to_string());
     }
+    Ok(())
+}
+
+/// Ticket Exchange is deliberately stricter than the generic transport:
+/// exactly HTTP 200, application/json (optional UTF-8 charset), and no cookies.
+pub async fn post_json_exchange(
+    endpoint: &str,
+    request_body: &[u8],
+    max_response_bytes: usize,
+) -> Result<Vec<u8>, String> {
+    let (status, body, cookies, content_type) =
+        post_json_with_metadata(endpoint, request_body, max_response_bytes).await?;
+    validate_exchange_response_metadata(status, &cookies, content_type.as_deref())?;
     Ok(body)
 }
 
@@ -299,6 +308,19 @@ mod tests {
             &[SocketAddr::new("8.8.8.8".parse().unwrap(), 443)],
         );
         assert!(client.is_ok());
+    }
+
+    #[test]
+    fn exchange_requires_exact_200_json_utf8_and_no_set_cookie() {
+        assert!(validate_exchange_response_metadata(200, &[], Some("application/json")).is_ok());
+        assert!(validate_exchange_response_metadata(200, &[], Some("Application/JSON; charset=utf-8")).is_ok());
+        assert!(validate_exchange_response_metadata(200, &[], Some("application/json; charset=\"utf-8\"")).is_ok());
+        assert!(validate_exchange_response_metadata(204, &[], Some("application/json")).is_err());
+        assert!(validate_exchange_response_metadata(201, &[], Some("application/json")).is_err());
+        assert!(validate_exchange_response_metadata(200, &[], Some("text/html")).is_err());
+        assert!(validate_exchange_response_metadata(200, &[], None).is_err());
+        assert!(validate_exchange_response_metadata(200, &[], Some("application/json; charset=iso-8859-1")).is_err());
+        assert!(validate_exchange_response_metadata(200, &["GPSESSION=x".to_string()], Some("application/json")).is_err());
     }
 
     #[test]
