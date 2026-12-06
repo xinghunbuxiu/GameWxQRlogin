@@ -16,7 +16,7 @@ export type TimelineEvent = {
   sequence: number;
   occurredAt: string;
   type: "navigation" | "action";
-  action?: "click" | "fill" | "type" | "scroll" | "wait" | "select";
+  action?: "click" | "fill" | "type" | "scroll" | "wait" | "select" | "press" | "click_at";
   url: string;
   outcome: "success" | "failed";
   durationMs: number;
@@ -148,39 +148,54 @@ export class SessionManager {
     if (!session) throw new Error("session not found");
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("invalid action");
     const action = input as Record<string, unknown>;
-    const allowed = new Set(["click", "fill", "type", "scroll", "wait", "select"]);
-    type BrowserActionType = "click" | "fill" | "type" | "scroll" | "wait" | "select";
+    const allowed = new Set(["click", "fill", "type", "scroll", "wait", "select", "press", "click_at"]);
+    type BrowserActionType = "click" | "fill" | "type" | "scroll" | "wait" | "select" | "press" | "click_at";
     if (typeof action.type !== "string" || !allowed.has(action.type)) throw new Error("unsupported action");
     const actionType = action.type as BrowserActionType;
-    if (typeof action.selector !== "string" || action.selector.length < 1 ||
+    const coordinateAction = actionType === "click_at";
+    const allowedFields = coordinateAction ? ["type", "x", "y"] : ["type", "selector", "value", "timeoutMs"];
+    if (Object.keys(action).some(key => !allowedFields.includes(key))) throw new Error("unexpected action field");
+    if (coordinateAction) {
+      const { width, height } = session.page.viewportSize() ?? { width: 0, height: 0 };
+      if (!Number.isInteger(action.x) || !Number.isInteger(action.y) ||
+          (action.x as number) < 0 || (action.y as number) < 0 ||
+          (action.x as number) >= width || (action.y as number) >= height) {
+        throw new Error("click coordinates are outside the viewport");
+      }
+    } else if (typeof action.selector !== "string" || action.selector.length < 1 ||
         action.selector.length > MAX_SELECTOR_LENGTH || action.selector.startsWith("//") ||
         /^(xpath|text|role|label|placeholder|has-text)=/i.test(action.selector)) {
       throw new Error("invalid CSS selector");
     }
-    if (Object.keys(action).some(key => !["type", "selector", "value", "timeoutMs"].includes(key))) {
-      throw new Error("unexpected action field");
-    }
     const timeout = typeof action.timeoutMs === "number" && Number.isInteger(action.timeoutMs)
       ? Math.min(Math.max(action.timeoutMs, 250), ACTION_TIMEOUT_MS) : ACTION_TIMEOUT_MS;
-    const valueRequired = actionType === "fill" || actionType === "type" || actionType === "select";
+    const valueRequired = actionType === "fill" || actionType === "type" || actionType === "select" || actionType === "press";
     if (valueRequired && (typeof action.value !== "string" || action.value.length > MAX_INPUT_LENGTH)) {
       throw new Error("action value must be a string of at most 2048 characters");
     }
-    if (!valueRequired && action.value !== undefined) throw new Error("value is not allowed for this action");
+    if (actionType === "press" && !["Enter", "Escape", "Tab", "Shift+Tab", "Control+A", "Control+C", "Control+V", "Control+X", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Space"].includes(action.value as string)) {
+      throw new Error("unsupported keyboard key");
+    }
+    if (!valueRequired && !coordinateAction && action.value !== undefined) throw new Error("value is not allowed for this action");
     const started = Date.now();
     let outcome: TimelineEvent["outcome"] = "success";
     let errorMessage: string | undefined;
     try {
-      const locator = session.page.locator(`css=${action.selector}`);
-      if (await locator.count() !== 1) throw new Error("selector must match exactly one element");
-      await locator.waitFor({ state: "visible", timeout });
-      switch (actionType) {
-        case "click": await locator.click({ timeout }); break;
-        case "fill": await locator.fill(action.value as string, { timeout }); break;
-        case "type": await locator.pressSequentially(action.value as string, { timeout }); break;
-        case "scroll": await locator.scrollIntoViewIfNeeded({ timeout }); break;
-        case "wait": break;
-        case "select": await locator.selectOption(action.value as string, { timeout }); break;
+      if (coordinateAction) {
+        await session.page.mouse.click(action.x as number, action.y as number);
+      } else {
+        const locator = session.page.locator(`css=${action.selector as string}`);
+        if (await locator.count() !== 1) throw new Error("selector must match exactly one element");
+        await locator.waitFor({ state: "visible", timeout });
+        switch (actionType) {
+          case "click": await locator.click({ timeout }); break;
+          case "fill": await locator.fill(action.value as string, { timeout }); break;
+          case "type": await locator.pressSequentially(action.value as string, { timeout }); break;
+          case "scroll": await locator.scrollIntoViewIfNeeded({ timeout }); break;
+          case "wait": break;
+          case "select": await locator.selectOption(action.value as string, { timeout }); break;
+          case "press": await locator.press(action.value as string, { timeout }); break;
+        }
       }
     } catch {
       outcome = "failed";
