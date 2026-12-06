@@ -64,7 +64,7 @@ async function bodyJson(req) {
 }
 function userSession(req) { return readCookie(req); }
 function sessionIdFrom(path) {
-  const match = path.match(/^\/api\/gamepilot\/sessions\/([0-9a-f-]{36})(?:\/(events|actions|close))?$/i);
+  const match = path.match(/^\/api\/gamepilot\/sessions\/([0-9a-f-]{36})(?:\/(events|actions|close|back|forward))?$/i);
   return match ? { id: match[1], suffix: match[2] ?? "" } : null;
 }
 async function callWorker(path, method, body) {
@@ -182,6 +182,10 @@ const server = createServer(async (req, res) => {
       if (!session.suffix && req.method === "POST") {
         const body = await bodyJson(req);
         const result = await callWorker(`/v1/sessions/${session.id}`, "POST", body);
+        return json(res, result.status, result.data);
+      }
+      if ((session.suffix === "back" || session.suffix === "forward") && req.method === "POST") {
+        const result = await callWorker("/v1/sessions/" + session.id + "/" + session.suffix, "POST");
         return json(res, result.status, result.data);
       }
       if (session.suffix === "events" && req.method === "GET") {
