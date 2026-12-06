@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, CircleHelp, Clock3, Globe2, Monitor, Smartphone, TabletSmartphone, ShieldCheck, Play, RotateCw, X } from "lucide-react";
 
-type Profile = "android" | "iphone";\ntype ActionType = "click" | "fill" | "type" | "scroll" | "wait" | "select";
+type Profile = "android" | "iphone";
+type ActionType = "click" | "fill" | "type" | "scroll" | "wait" | "select";
 type EventItem = { sequence?: number; occurredAt?: string; type?: string; action?: string; outcome?: string; url?: string; durationMs?: number };
 const API = "/api/gamepilot";
 async function request(path: string, init?: RequestInit) {
@@ -21,7 +22,10 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("控制台界面已就绪，等待连接安全网关。");
   const [currentUrl, setCurrentUrl] = useState("");
-  const [screenshotTick, setScreenshotTick] = useState(0);\n  const [actionType, setActionType] = useState<ActionType>("click");\n  const [selector, setSelector] = useState("");\n  const [actionValue, setActionValue] = useState("");
+  const [screenshotTick, setScreenshotTick] = useState(0);
+  const [actionType, setActionType] = useState<ActionType>("click");
+  const [selector, setSelector] = useState("");
+  const [actionValue, setActionValue] = useState("");
   useEffect(() => { if (!sessionId) { setScreenshotTick(0); return; } setScreenshotTick(Date.now()); const timer = window.setInterval(() => setScreenshotTick(Date.now()), 1500); return () => window.clearInterval(timer); }, [sessionId]);
   useEffect(() => { fetch("/api/auth/me", { credentials: "same-origin" }).then(r => r.json()).then(async d => { setAuthenticated(!!d.authenticated); if (d.authenticated) { const r = await request("/sessions"); const first = r.sessions?.[0]; if (first) { setSessionId(first.sessionId); setProfile(first.profile); } } }).catch(() => setAuthenticated(false)); }, []);
   async function login(e: FormEvent) { e.preventDefault(); await run(async () => { await request("/auth/login", { method: "POST", body: JSON.stringify({ password }) }); setPassword(""); setAuthenticated(true); setNotice("登录成功"); }); }
@@ -29,7 +33,8 @@ export default function App() {
   async function run(task: () => Promise<void>) { setBusy(true); setNotice(""); try { await task(); } catch (e) { setNotice(e instanceof Error ? e.message : "操作失败"); } finally { setBusy(false); } }
   async function createSession() { await run(async () => { const r = await request("/sessions", { method: "POST", body: JSON.stringify({ profile }) }); setSessionId(r.session?.sessionId || ""); setCurrentUrl(""); setEvents([]); setNotice("会话已创建"); }); }
   async function navigate() { if (!sessionId) return setNotice("请先创建会话"); await run(async () => { await request(`/sessions/${sessionId}`, { method: "POST", body: JSON.stringify({ url: address }) }); setCurrentUrl(address); await refreshEvents(); }); }
-  async function refreshEvents() { if (!sessionId) return; const r = await request(`/sessions/${sessionId}/events`); setEvents(r.events || []); }\n  async function executeAction(e: FormEvent) { e.preventDefault(); if (!sessionId) return; await run(async () => { const needsValue = ["fill", "type", "select"].includes(actionType); await request(`/sessions/${sessionId}/actions`, { method: "POST", body: JSON.stringify({ type: actionType, selector, ...(needsValue ? { value: actionValue } : {}) }) }); await refreshEvents(); setNotice("操作已提交"); }); }
+  async function refreshEvents() { if (!sessionId) return; const r = await request(`/sessions/${sessionId}/events`); setEvents(r.events || []); }
+  async function executeAction(e: FormEvent) { e.preventDefault(); if (!sessionId) return; await run(async () => { const needsValue = ["fill", "type", "select"].includes(actionType); await request(`/sessions/${sessionId}/actions`, { method: "POST", body: JSON.stringify({ type: actionType, selector, ...(needsValue ? { value: actionValue } : {}) }) }); await refreshEvents(); setNotice("操作已提交"); }); }
   async function closeSession() { if (!sessionId) return; await run(async () => { await request(`/sessions/${sessionId}/close`, { method: "POST" }); setSessionId(""); setCurrentUrl(""); setEvents([]); setNotice("会话已关闭"); }); }
   if (authenticated === null) return <main className="shell"><div className="auth-loading">正在验证登录状态…</div></main>;
   if (!authenticated) return <main className="shell auth-shell"><form className="login-card" onSubmit={login}><div className="brand-mark">G</div><div className="eyebrow">GAMEPILOT CLOUD</div><h1>登录控制台</h1><p>使用管理员凭据访问云端浏览器。</p><label>管理员密码<input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required /></label><button className="primary" disabled={busy || !password}>登录</button>{notice && <div className="auth-error">{notice}</div>}</form></main>;
