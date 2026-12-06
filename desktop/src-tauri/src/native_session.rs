@@ -96,10 +96,27 @@ fn is_cookie_value_char(byte: u8) -> bool {
         || (b']'..=b'~').contains(&byte)
 }
 
+fn is_canonical_dns_host(host: &str) -> bool {
+    if host.is_empty() || host.len() > 253 || !host.is_ascii() || host.ends_with('.') {
+        return false;
+    }
+    let labels: Vec<&str> = host.split('.').collect();
+    labels.len() >= 2 && labels.iter().all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    })
+}
+
 pub fn validate_set_cookie_headers(
     headers: &[String],
     expected_host: &str,
 ) -> Result<Vec<ValidatedSessionCookie>, String> {
+    if !is_canonical_dns_host(expected_host) {
+        return Err("网站会话 Cookie 的目标 Host 无效。".to_string());
+    }
     if headers.is_empty() || headers.len() > MAX_SET_COOKIE_HEADERS {
         return Err("网站会话 Cookie 数量无效。".to_string());
     }
@@ -195,12 +212,6 @@ pub fn validate_set_cookie_headers(
             return Err("__Secure- Cookie 必须设置 Secure。".to_string());
         }
 
-        // The host argument is deliberately part of the API contract so callers cannot
-        // accidentally validate cookies without first binding the response to its origin.
-        if expected_host.is_empty() || expected_host.contains('/') || expected_host.contains(':') {
-            return Err("网站会话 Cookie 的目标 Host 无效。".to_string());
-        }
-
         cookies.push(ValidatedSessionCookie {
             name: name.to_string(),
             value: value.to_string(),
@@ -278,6 +289,16 @@ mod tests {
             "GPSESSION=x; Path=/; Max-Age=60; Secure; HttpOnly; SameSite=Lax; Unknown=1",
         ] {
             assert!(validate_set_cookie_headers(&[header.to_string()], "app.example.com").is_err(), "{header}");
+        }
+    }
+
+    #[test]
+    fn rejects_noncanonical_cookie_target_hosts() {
+        for host in ["", "localhost", "127.0.0.1", "app.example.com.", "bad..example.com", "-bad.example.com", "bad-.example.com"] {
+            assert!(validate_set_cookie_headers(
+                &["GPSESSION=x; Path=/; Max-Age=60; Secure; HttpOnly; SameSite=Lax".to_string()],
+                host,
+            ).is_err(), "{host}");
         }
     }
 
