@@ -1108,6 +1108,7 @@ fn adb_disconnect(address: String) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
     fn test_site_integration(origin: &str) -> super::integration_registry::SiteIntegration {
         super::integration_registry::SiteIntegration {
             id: "a".repeat(64),
