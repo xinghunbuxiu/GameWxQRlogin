@@ -333,6 +333,9 @@ where
             }
             pending.remove(label);
         } else if redirect_target_matches(&current.redirect_uri, target) {
+            if current.callback_seen {
+                return None;
+            }
             let callback_state = single_query_value(target, "state");
             if !callback_state.as_deref().is_some_and(|value| constant_time_eq(&current.state, value)) {
                 pending.remove(label);
