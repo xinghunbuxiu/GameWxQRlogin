@@ -122,14 +122,21 @@ fn append_bounded_chunk(body: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Resul
 }
 
 async fn read_bounded_response(mut response: Response, limit: usize) -> Result<(u16, Vec<u8>), String> {
-    validate_content_length(response.content_length(), limit)?;
     let status = response.status().as_u16();
+    // Reject redirects and error responses before reading any response body.
+    validate_success_status(status)?;
+    validate_content_length(response.content_length(), limit)?;
+
     let mut body = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_| "读取 HTTPS 响应失败。".to_string())?
-    {
+    loop {
+        let chunk = match response.chunk().await {
+            Ok(Some(chunk)) => chunk,
+            Ok(None) => break,
+            Err(_) => {
+                body.fill(0);
+                return Err("读取 HTTPS 响应失败。".to_string());
+            }
+        };
         append_bounded_chunk(&mut body, &chunk, limit)?;
     }
     Ok((status, body))
@@ -162,9 +169,7 @@ pub async fn post_json_bounded(
         .await
         .map_err(|_| "HTTPS 请求失败或超时。".to_string())?;
 
-    let (status, body) = read_bounded_response(response, max_response_bytes).await?;
-    validate_success_status(status)?;
-    Ok((status, body))
+    read_bounded_response(response, max_response_bytes).await
 }
 
 #[cfg(test)]
