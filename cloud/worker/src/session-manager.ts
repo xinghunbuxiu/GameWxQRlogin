@@ -15,7 +15,8 @@ export type SessionSummary = {
 export type TimelineEvent = {
   sequence: number;
   occurredAt: string;
-  type: "navigation";
+  type: "navigation" | "action";
+  action?: "click" | "fill" | "type" | "scroll" | "wait" | "select";
   url: string;
   outcome: "success" | "failed";
   durationMs: number;
@@ -35,6 +36,9 @@ type ActiveSession = SessionSummary & {
 const MAX_ACTIVE_SESSIONS = 8;
 const MAX_TIMELINE_EVENTS = 500;
 const NAVIGATION_TIMEOUT_MS = 30_000;
+const ACTION_TIMEOUT_MS = 10_000;
+const MAX_SELECTOR_LENGTH = 256;
+const MAX_INPUT_LENGTH = 2_048;
 const ARTIFACT_ROOT = resolve(process.env.GAMEPILOT_ARTIFACT_DIR ?? "./private-artifacts");
 
 export async function createDeviceContext(browser: Browser, profile: DeviceProfile): Promise<BrowserContext> {
@@ -130,6 +134,63 @@ export class SessionManager {
       outcome,
       durationMs: Date.now() - started,
       screenshotAvailable,
+      ...(errorMessage ? { error: errorMessage } : {})
+    };
+    session.events.push(event);
+    if (session.events.length > MAX_TIMELINE_EVENTS) session.events.shift();
+    return event;
+  }
+
+  async executeAction(sessionId: string, input: unknown): Promise<TimelineEvent> {
+    const session = this.sessions.get(sessionId);
+    if (!session) throw new Error("session not found");
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("invalid action");
+    const action = input as Record<string, unknown>;
+    const allowed = new Set(["click", "fill", "type", "scroll", "wait", "select"]);
+    if (typeof action.type !== "string" || !allowed.has(action.type)) throw new Error("unsupported action");
+    if (typeof action.selector !== "string" || action.selector.length < 1 ||
+        action.selector.length > MAX_SELECTOR_LENGTH || action.selector.startsWith("//") ||
+        /^(xpath|text|role|label|placeholder|has-text)=/i.test(action.selector)) {
+      throw new Error("invalid CSS selector");
+    }
+    if (Object.keys(action).some(key => !["type", "selector", "value", "timeoutMs"].includes(key))) {
+      throw new Error("unexpected action field");
+    }
+    const timeout = typeof action.timeoutMs === "number" && Number.isInteger(action.timeoutMs)
+      ? Math.min(Math.max(action.timeoutMs, 250), ACTION_TIMEOUT_MS) : ACTION_TIMEOUT_MS;
+    const valueRequired = action.type === "fill" || action.type === "type" || action.type === "select";
+    if (valueRequired && (typeof action.value !== "string" || action.value.length > MAX_INPUT_LENGTH)) {
+      throw new Error("action value must be a string of at most 2048 characters");
+    }
+    if (!valueRequired && action.value !== undefined) throw new Error("value is not allowed for this action");
+    const started = Date.now();
+    let outcome: TimelineEvent["outcome"] = "success";
+    let errorMessage: string | undefined;
+    try {
+      const locator = session.page.locator(action.selector).first();
+      await locator.waitFor({ state: "visible", timeout });
+      switch (action.type) {
+        case "click": await locator.click({ timeout }); break;
+        case "fill": await locator.fill(action.value as string, { timeout }); break;
+        case "type": await locator.pressSequentially(action.value as string, { timeout }); break;
+        case "scroll": await locator.scrollIntoViewIfNeeded({ timeout }); break;
+        case "wait": break;
+        case "select": await locator.selectOption(action.value as string, { timeout }); break;
+      }
+    } catch {
+      outcome = "failed";
+      // Never return Playwright errors: they can contain selector or page data.
+      errorMessage = "action failed or timed out";
+    }
+    const event: TimelineEvent = {
+      sequence: ++session.sequence,
+      occurredAt: new Date().toISOString(),
+      type: "action",
+      action: action.type as TimelineEvent["action"],
+      url: safeUrlLabel(session.page.url()),
+      outcome,
+      durationMs: Date.now() - started,
+      screenshotAvailable: false,
       ...(errorMessage ? { error: errorMessage } : {})
     };
     session.events.push(event);
