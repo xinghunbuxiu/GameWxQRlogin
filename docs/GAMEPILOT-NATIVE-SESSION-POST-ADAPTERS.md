@@ -192,3 +192,11 @@ The transport is currently a native Rust helper only. It is not invoked by the O
 ### Versioned website handoff wire contract (2026-12-06)
 
 The closed v1 request/response contract is documented in `docs/GAMEPILOT-WEBSITE-HANDOFF-PROTOCOL-V1.md`. It defines the ticket exchange JSON, the same-origin bootstrap JSON, response status/body rules, independent Set-Cookie headers, single-use/expiry requirements, and server-backed completion gate. This is a client/backend contract proposal, not evidence that a website backend implements it. Client redemption remains disabled pending native in-memory ticket handling, content-type/status enforcement, mock HTTPS integration tests, platform cookie adapters, and original-WebView verification.
+
+
+### Native in-memory handoff transaction (2026-12-06)
+
+- The deep-link receiver now transfers the validated opaque ticket into the existing Rust-owned pending OAuth transaction. The ticket is not included in the Tauri event payload and is not exposed to React/WebView JavaScript or persistent storage.
+- A second handoff for the same transaction is rejected. A native-only take operation atomically removes the transaction and returns the ticket plus the pinned integration ID/version, origin, exchange/bootstrap endpoints, profile ID, and state for the future Exchange request.
+- The take operation rejects transactions older than 10 minutes, handoffs older than 120 seconds, missing/changed integrations, and mismatched browser labels. Existing `clear_browser_oauth` paths drop an unredeemed ticket when the transaction is cancelled or its browser window is closed.
+- A unit test exercises the handoff, private native retrieval, and one-shot consumption. This is still not an Exchange network call: the take operation has no production redemption consumer yet, and `handoff_received` remains distinct from `session_established`.
