@@ -116,6 +116,8 @@ The GamePilot desktop integration registry stores endpoint configuration in Rust
 - Duplicate cookie names/attributes, malformed values, `Expires`, `Partitioned`, unknown attributes and unsupported cookie extensions fail closed.
 - The parser returns native Rust records only; no Tauri command exposes cookie values to React.
 
+The same module now also provides a deny-by-default IP policy for the future pinned transport: it rejects private, loopback, link-local, shared-address, documentation, benchmarking, multicast, reserved, IPv6 ULA, IPv6 link-local, transition and special-purpose ranges. `validate_dns_answers` rejects an empty answer set and rejects the entire set if any resolved address is non-public; it deduplicates accepted public addresses. This prevents selecting a public address from a mixed public/private DNS response. The helper is unit-tested but is not yet wired to a resolver or HTTP client.
+
 These validators do not perform DNS resolution, HTTP requests, response-header extraction, cookie installation or authenticated-session verification. They must be connected only after the pinned HTTPS transport and per-platform native cookie-store adapters are implemented and tested.
 ## Rust-owned site integration registry (implemented baseline)
 
