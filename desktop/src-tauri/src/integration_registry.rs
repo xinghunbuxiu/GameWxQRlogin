@@ -220,15 +220,19 @@ fn write_registry(path: &PathBuf, records: &[SiteIntegration]) -> Result<(), Str
 /// Resolve a configured integration from its normalized HTTPS origin.
 /// Callers must still pin the returned ID and version in their pending transaction
 /// and re-resolve it immediately before consuming that transaction.
-pub fn find_site_integration_by_origin(
-    app: &AppHandle,
-    origin: &str,
-) -> Result<Option<SiteIntegration>, String> {
+fn normalize_integration_origin(origin: &str) -> Result<String, String> {
     let parsed = parse_https_url(origin, "网站 Origin")?;
     if parsed.path() != "/" || parsed.query().is_some() || parsed.fragment().is_some() {
         return Err("网站 Origin 格式无效。".to_string());
     }
-    let normalized_origin = parsed.origin().ascii_serialization();
+    Ok(parsed.origin().ascii_serialization())
+}
+
+pub fn find_site_integration_by_origin(
+    app: &AppHandle,
+    origin: &str,
+) -> Result<Option<SiteIntegration>, String> {
+    let normalized_origin = normalize_integration_origin(origin)?;
     let _guard = registry_guard()?;
     let records = read_registry(&registry_path(app)?)?;
     Ok(records.into_iter().find(|record| record.origin == normalized_origin))
@@ -309,6 +313,15 @@ mod tests {
             exchange_endpoint: exchange.to_string(),
             session_bootstrap_endpoint: bootstrap.to_string(),
         }
+    }
+
+    #[test]
+    fn normalizes_registered_origin_and_rejects_non_origin_urls() {
+        assert_eq!(normalize_integration_origin("https://APP.example.com:443/").unwrap(), "https://app.example.com");
+        assert!(normalize_integration_origin("https://app.example.com/path").is_err());
+        assert!(normalize_integration_origin("https://app.example.com/?tenant=1").is_err());
+        assert!(normalize_integration_origin("http://app.example.com/").is_err());
+        assert!(normalize_integration_origin("https://127.0.0.1/").is_err());
     }
 
     #[test]
