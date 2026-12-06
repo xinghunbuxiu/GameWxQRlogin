@@ -21,7 +21,10 @@ The worker binds to loopback only and exposes:
 
 - `GET /health` — process health and Node version.
 - `POST /v1/sessions` — create a session with `{"profile":"android"}` or `{"profile":"iphone"}`.
-- `POST /v1/sessions/{uuid}/back` and `/forward` — traverse browser history.
+- `POST /v1/sessions/{uuid}/back` and `/forward` — traverse browser history on the active tab.
+- `GET /v1/sessions/{uuid}/tabs` — list tabs with sanitized URL, title and active state.
+- `POST /v1/sessions/{uuid}/tabs` — create a blank tab; `POST /v1/sessions/{uuid}/tabs/{tabId}/activate` and `/close` switch or close a tab. A session is limited to five tabs; the last tab cannot be closed.
+- Pages opened by website `window.open()` calls are registered as tabs automatically. All pages in one session share its isolated BrowserContext and request guard.
 - `POST /v1/sessions/{uuid}` — navigate using `{"url":"https://example.com/"}`.
 - `POST /v1/sessions/{uuid}/actions` — run one bounded action: `click`, `fill`, `type`, `scroll`, `wait`, `select`, `press`, `click_at`, `drag` or `wheel`. `wheel` accepts integer `deltaX`/`deltaY` values from -2000 to 2000 (not both zero); positive values scroll right/down and negative values scroll left/up. Example: `{"type":"click","selector":"button#continue"}`. Input actions use a `value` field; optional `timeoutMs` is clamped to 250–10000 ms. Selectors are CSS only, limited to 256 characters; values are limited to 2048 characters.
 - `GET /v1/sessions/{uuid}/events` — retrieve the bounded in-memory action timeline.
