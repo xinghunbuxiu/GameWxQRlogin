@@ -3,6 +3,8 @@
 mod integration_registry;
 mod native_session;
 mod native_transport;
+#[cfg(target_os = "macos")]
+mod native_cookie_macos;
 
 use serde::Serialize;
 use std::{
