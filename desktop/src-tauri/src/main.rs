@@ -1222,14 +1222,14 @@ mod tests {
     }
     #[test]
     fn captures_and_validates_website_owned_oauth_callback_without_exposing_code() {
-        let label = super::browser_window_label(&super::browser_profile_id("https://app.example.test"));
+        let label = super::browser_window_label(&super::browser_profile_id("https://callback-capture.example.test"));
         let authorization = url::Url::parse(
-            "https://identity.example.test/authorize?client_id=client-a&response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback%3Ftenant%3D1&state=state-123"
+            "https://identity.example.test/authorize?client_id=client-a&response_type=code&redirect_uri=https%3A%2F%2Fcallback-capture.example.test%2Fcallback%3Ftenant%3D1&state=state-123"
         ).unwrap();
         assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
 
         let callback = url::Url::parse(
-            "https://app.example.test/callback?tenant=1&state=state-123&code=one-time-code"
+            "https://callback-capture.example.test/callback?tenant=1&state=state-123&code=one-time-code"
         ).unwrap();
         assert_eq!(inspect_browser_oauth_navigation(&label, &callback, resolve_test_integration), Some("validated"));
         assert_eq!(inspect_browser_oauth_navigation(&label, &callback, resolve_test_integration), None);
@@ -1237,14 +1237,14 @@ mod tests {
 
     #[test]
     fn rejects_oauth_state_mismatch_and_consumes_the_attempt() {
-        let label = super::browser_window_label(&super::browser_profile_id("https://app.example.test"));
+        let label = super::browser_window_label(&super::browser_profile_id("https://state-mismatch.example.test"));
         let authorization = url::Url::parse(
-            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=expected-state"
+            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fstate-mismatch.example.test%2Fcallback&state=expected-state"
         ).unwrap();
         assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
 
         let callback = url::Url::parse(
-            "https://app.example.test/callback?state=attacker-state&code=one-time-code"
+            "https://state-mismatch.example.test/callback?state=attacker-state&code=one-time-code"
         ).unwrap();
         assert_eq!(inspect_browser_oauth_navigation(&label, &callback, resolve_test_integration), Some("state_mismatch"));
         assert_eq!(inspect_browser_oauth_navigation(&label, &callback, resolve_test_integration), None);
@@ -1252,14 +1252,14 @@ mod tests {
 
     #[test]
     fn accepts_only_state_bound_opaque_deep_link_handoff() {
-        let label = super::browser_window_label(&super::browser_profile_id("https://app.example.test"));
+        let label = super::browser_window_label(&super::browser_profile_id("https://deep-link-accepted.example.test"));
         let authorization = url::Url::parse(
-            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=deep-link-state"
+            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fdeep-link-accepted.example.test%2Fcallback&state=deep-link-state"
         ).unwrap();
         assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
 
         let callback = url::Url::parse(
-            "https://app.example.test/callback?state=deep-link-state&code=one-time-code"
+            "https://deep-link-accepted.example.test/callback?state=deep-link-state&code=one-time-code"
         ).unwrap();
         assert_eq!(inspect_browser_oauth_navigation(&label, &callback, resolve_test_integration), Some("validated"));
 
@@ -1272,9 +1272,9 @@ mod tests {
 
     #[test]
     fn accepts_handoff_when_authorization_callback_runs_in_external_client() {
-        let label = super::browser_window_label(&super::browser_profile_id("https://app.example.test"));
+        let label = super::browser_window_label(&super::browser_profile_id("https://external-client.example.test"));
         let authorization = url::Url::parse(
-            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=external-client-state"
+            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fexternal-client.example.test%2Fcallback&state=external-client-state"
         ).unwrap();
         assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
 
@@ -1289,9 +1289,9 @@ mod tests {
 
     #[test]
     fn rejects_deep_link_authorization_codes_duplicate_parameters_and_wrong_targets() {
-        let label = super::browser_window_label(&super::browser_profile_id("https://app.example.test"));
+        let label = super::browser_window_label(&super::browser_profile_id("https://deep-link-reject.example.test"));
         let authorization = url::Url::parse(
-            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=deep-link-reject-state"
+            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fdeep-link-reject.example.test%2Fcallback&state=deep-link-reject-state"
         ).unwrap();
         assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
 
