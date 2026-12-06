@@ -86,7 +86,7 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  const actionMatch = url.pathname.match(/^\/v1\/sessions\/([0-9a-f-]{36})\\/actions$/i);
+  const actionMatch = url.pathname.match(/^\/v1\/sessions\/([0-9a-f-]{36})\/actions$/i);
   if (req.method === "POST" && actionMatch) {
     try {
       const body = await readJson(req);
