@@ -201,6 +201,12 @@ export class SessionManager {
     return event;
   }
 
+  async screenshot(sessionId: string): Promise<Buffer> {
+    const session = this.sessions.get(sessionId);
+    if (!session) throw new Error("session not found");
+    return session.page.screenshot({ type: "jpeg", quality: 65, fullPage: false, animations: "disabled" });
+  }
+
   listEvents(sessionId: string): TimelineEvent[] | undefined {
     return this.sessions.get(sessionId)?.events.map(event => ({ ...event }));
   }
