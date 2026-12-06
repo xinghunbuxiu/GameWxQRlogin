@@ -93,14 +93,33 @@ fn bounded_client(host: &str, addresses: &[SocketAddr]) -> Result<Client, String
         .map_err(|_| "无法初始化安全 HTTPS 客户端。".to_string())
 }
 
-async fn read_bounded_response(mut response: Response, limit: usize) -> Result<(u16, Vec<u8>), String> {
-    if response
-        .content_length()
-        .is_some_and(|length| length > limit as u64)
-    {
+fn validate_success_status(status: u16) -> Result<(), String> {
+    if (200..300).contains(&status) {
+        Ok(())
+    } else {
+        Err("HTTPS endpoint 返回非成功状态；重定向和错误响应均不接受。".to_string())
+    }
+}
+
+fn validate_content_length(content_length: Option<u64>, limit: usize) -> Result<(), String> {
+    if content_length.is_some_and(|length| length > limit as u64) {
+        Err("HTTPS 响应体超过允许大小。".to_string())
+    } else {
+        Ok(())
+    }
+}
+
+fn append_bounded_chunk(body: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<(), String> {
+    if body.len().saturating_add(chunk.len()) > limit {
+        body.fill(0);
         return Err("HTTPS 响应体超过允许大小。".to_string());
     }
+    body.extend_from_slice(chunk);
+    Ok(())
+}
 
+async fn read_bounded_response(mut response: Response, limit: usize) -> Result<(u16, Vec<u8>), String> {
+    validate_content_length(response.content_length(), limit)?;
     let status = response.status().as_u16();
     let mut body = Vec::new();
     while let Some(chunk) = response
@@ -108,11 +127,7 @@ async fn read_bounded_response(mut response: Response, limit: usize) -> Result<(
         .await
         .map_err(|_| "读取 HTTPS 响应失败。".to_string())?
     {
-        if body.len().saturating_add(chunk.len()) > limit {
-            body.fill(0);
-            return Err("HTTPS 响应体超过允许大小。".to_string());
-        }
-        body.extend_from_slice(&chunk);
+        append_bounded_chunk(&mut body, &chunk, limit)?;
     }
     Ok((status, body))
 }
@@ -145,9 +160,7 @@ pub async fn post_json_bounded(
         .map_err(|_| "HTTPS 请求失败或超时。".to_string())?;
 
     let (status, body) = read_bounded_response(response, max_response_bytes).await?;
-    if !(200..300).contains(&status) {
-        return Err("HTTPS endpoint 返回非成功状态；重定向和错误响应均不接受。".to_string());
-    }
+    validate_success_status(status)?;
     Ok((status, body))
 }
 
@@ -189,6 +202,28 @@ mod tests {
             &[SocketAddr::new("8.8.8.8".parse().unwrap(), 443)],
         );
         assert!(client.is_ok());
+    }
+
+    #[test]
+    fn rejects_redirect_and_error_statuses_without_following_them() {
+        assert!(validate_success_status(200).is_ok());
+        assert!(validate_success_status(204).is_ok());
+        for status in [301, 302, 303, 307, 308, 400, 500] {
+            assert!(validate_success_status(status).is_err(), "{status}");
+        }
+    }
+
+    #[test]
+    fn enforces_declared_and_streamed_response_body_limits() {
+        assert!(validate_content_length(Some(16), 16).is_ok());
+        assert!(validate_content_length(Some(17), 16).is_err());
+        assert!(validate_content_length(None, 16).is_ok());
+
+        let mut body = b"abc".to_vec();
+        assert!(append_bounded_chunk(&mut body, b"def", 6).is_ok());
+        assert_eq!(body, b"abcdef");
+        assert!(append_bounded_chunk(&mut body, b"g", 6).is_err());
+        assert!(body.is_empty(), "oversized accumulated body must be cleared");
     }
 
     #[test]
