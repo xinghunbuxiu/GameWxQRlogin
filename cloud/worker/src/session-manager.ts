@@ -16,7 +16,7 @@ export type TimelineEvent = {
   sequence: number;
   occurredAt: string;
   type: "navigation" | "action";
-  action?: "click" | "fill" | "type" | "scroll" | "wait" | "select" | "press" | "click_at" | "drag";
+  action?: "click" | "fill" | "type" | "scroll" | "wait" | "select" | "press" | "click_at" | "drag" | "wheel";
   url: string;
   outcome: "success" | "failed";
   durationMs: number;
@@ -182,12 +182,13 @@ export class SessionManager {
     if (!session) throw new Error("session not found");
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("invalid action");
     const action = input as Record<string, unknown>;
-    const allowed = new Set(["click", "fill", "type", "scroll", "wait", "select", "press", "click_at", "drag"]);
-    type BrowserActionType = "click" | "fill" | "type" | "scroll" | "wait" | "select" | "press" | "click_at" | "drag";
+    const allowed = new Set(["click", "fill", "type", "scroll", "wait", "select", "press", "click_at", "drag", "wheel"]);
+    type BrowserActionType = "click" | "fill" | "type" | "scroll" | "wait" | "select" | "press" | "click_at" | "drag" | "wheel";
     if (typeof action.type !== "string" || !allowed.has(action.type)) throw new Error("unsupported action");
     const actionType = action.type as BrowserActionType;
     const coordinateAction = actionType === "click_at" || actionType === "drag";
-    const allowedFields = actionType === "click_at" ? ["type", "x", "y"] : actionType === "drag" ? ["type", "x", "y", "toX", "toY"] : ["type", "selector", "value", "timeoutMs"];
+    const wheelAction = actionType === "wheel";
+    const allowedFields = actionType === "click_at" ? ["type", "x", "y"] : actionType === "drag" ? ["type", "x", "y", "toX", "toY"] : wheelAction ? ["type", "deltaX", "deltaY"] : ["type", "selector", "value", "timeoutMs"];
     if (Object.keys(action).some(key => !allowedFields.includes(key))) throw new Error("unexpected action field");
     if (coordinateAction) {
       const { width, height } = session.page.viewportSize() ?? { width: 0, height: 0 };
@@ -196,6 +197,12 @@ export class SessionManager {
           (action.x as number) >= width || (action.y as number) >= height ||
           (actionType === "drag" && ((action.toX as number) >= width || (action.toY as number) >= height))) {
         throw new Error("click coordinates are outside the viewport");
+      }
+    } else if (wheelAction) {
+      const deltas = [action.deltaX, action.deltaY];
+      if (!deltas.every(value => Number.isInteger(value) && Math.abs(value as number) <= 2000) ||
+          (action.deltaX === 0 && action.deltaY === 0)) {
+        throw new Error("wheel deltas must be non-zero integers between -2000 and 2000");
       }
     } else if (typeof action.selector !== "string" || action.selector.length < 1 ||
         action.selector.length > MAX_SELECTOR_LENGTH || action.selector.startsWith("//") ||
@@ -216,7 +223,9 @@ export class SessionManager {
     let outcome: TimelineEvent["outcome"] = "success";
     let errorMessage: string | undefined;
     try {
-      if (actionType === "click_at") {
+      if (wheelAction) {
+        await session.page.mouse.wheel(action.deltaX as number, action.deltaY as number);
+      } else if (actionType === "click_at") {
         await session.page.mouse.click(action.x as number, action.y as number);
       } else if (actionType === "drag") {
         await session.page.mouse.move(action.x as number, action.y as number);
