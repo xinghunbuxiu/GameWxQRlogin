@@ -1253,17 +1253,17 @@ mod tests {
         let code_callback = url::Url::parse(
             "gamepilot://oauth/return?state=deep-link-reject-state&handoff=0123456789abcdef0123456789abcdef&code=must-not-accept"
         ).unwrap();
-        assert_eq!(super::consume_gamepilot_oauth_handoff(&code_callback), None);
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&code_callback, resolve_test_integration), None);
 
         let duplicate_state = url::Url::parse(
             "gamepilot://oauth/return?state=deep-link-reject-state&state=other&handoff=0123456789abcdef0123456789abcdef"
         ).unwrap();
-        assert_eq!(super::consume_gamepilot_oauth_handoff(&duplicate_state), None);
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&duplicate_state, resolve_test_integration), None);
 
         let wrong_target = url::Url::parse(
             "gamepilot://other/return?state=deep-link-reject-state&handoff=0123456789abcdef0123456789abcdef"
         ).unwrap();
-        assert_eq!(super::consume_gamepilot_oauth_handoff(&wrong_target), None);
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&wrong_target, resolve_test_integration), None);
     }
 
     #[test]
@@ -1284,7 +1284,7 @@ mod tests {
         let no_pending = url::Url::parse(
             "gamepilot://oauth/return?state=no-pending-state&handoff=0123456789abcdef0123456789abcdef"
         ).unwrap();
-        assert_eq!(super::consume_gamepilot_oauth_handoff(&no_pending), None);
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&no_pending, resolve_test_integration), None);
 
         let label = super::browser_window_label(&super::browser_profile_id("https://app.example.test"));
         let authorization = url::Url::parse(
@@ -1295,12 +1295,12 @@ mod tests {
         let unknown = url::Url::parse(
             "gamepilot://oauth/return?state=unknown-query-state&handoff=0123456789abcdef0123456789abcdef&extra=1"
         ).unwrap();
-        assert_eq!(super::consume_gamepilot_oauth_handoff(&unknown), None);
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&unknown, resolve_test_integration), None);
 
         let duplicate_handoff = url::Url::parse(
             "gamepilot://oauth/return?state=unknown-query-state&handoff=0123456789abcdef0123456789abcdef&handoff=abcdef0123456789abcdef0123456789"
         ).unwrap();
-        assert_eq!(super::consume_gamepilot_oauth_handoff(&duplicate_handoff), None);
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&duplicate_handoff, resolve_test_integration), None);
         super::clear_browser_oauth(label);
     }
 
@@ -1315,18 +1315,18 @@ mod tests {
         let empty_ticket = url::Url::parse(
             "gamepilot://oauth/return?state=ticket-bounds-state&handoff="
         ).unwrap();
-        assert_eq!(super::consume_gamepilot_oauth_handoff(&empty_ticket), None);
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&empty_ticket, resolve_test_integration), None);
 
         let long_ticket = format!(
             "gamepilot://oauth/return?state=ticket-bounds-state&handoff={}",
             "a".repeat(2049)
         );
-        assert_eq!(super::consume_gamepilot_oauth_handoff(&url::Url::parse(&long_ticket).unwrap()), None);
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&url::Url::parse(&long_ticket).unwrap(), resolve_test_integration), None);
 
         let fragment = url::Url::parse(
             "gamepilot://oauth/return?state=ticket-bounds-state&handoff=0123456789abcdef0123456789abcdef#fragment"
         ).unwrap();
-        assert_eq!(super::consume_gamepilot_oauth_handoff(&fragment), None);
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&fragment, resolve_test_integration), None);
         super::clear_browser_oauth(label);
     }
 
