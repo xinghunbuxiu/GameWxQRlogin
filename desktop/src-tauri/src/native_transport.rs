@@ -123,11 +123,21 @@ fn append_bounded_chunk(body: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Resul
     Ok(())
 }
 
-async fn read_bounded_response(mut response: Response, limit: usize) -> Result<(u16, Vec<u8>), String> {
+fn collect_set_cookie_headers(headers: &reqwest::header::HeaderMap) -> Result<Vec<String>, String> {
+    headers.get_all(reqwest::header::SET_COOKIE).iter()
+        .map(|value| value.to_str().map(str::to_owned)
+            .map_err(|_| "HTTPS 响应包含无法解析的 Set-Cookie 响应头。".to_string()))
+        .collect()
+}
+
+async fn read_bounded_response(mut response: Response, limit: usize) -> Result<(u16, Vec<u8>, Vec<String>), String> {
     let status = response.status().as_u16();
     // Reject redirects and error responses before reading any response body.
     validate_success_status(status)?;
     validate_content_length(response.content_length(), limit)?;
+    // Preserve each Set-Cookie field independently. Combining them with commas
+    // corrupts Expires attributes and can change cookie boundaries.
+    let set_cookie_headers = collect_set_cookie_headers(response.headers())?;
 
     let mut body = Vec::new();
     loop {
@@ -142,16 +152,17 @@ async fn read_bounded_response(mut response: Response, limit: usize) -> Result<(
         };
         append_bounded_chunk(&mut body, &chunk, limit)?;
     }
-    Ok((status, body))
+    Ok((status, body, set_cookie_headers))
 }
 
-/// Makes a pinned, redirect-free HTTPS POST. It intentionally has no cookie
-/// jar and returns raw bounded response bytes only to native Rust callers.
-pub async fn post_json_bounded(
+/// Makes a pinned, redirect-free HTTPS POST and preserves individual Set-Cookie
+/// headers for native validation. It intentionally has no cookie jar; response
+/// cookies are never installed automatically by this client.
+pub async fn post_json_bounded_with_headers(
     endpoint: &str,
     request_body: &[u8],
     max_response_bytes: usize,
-) -> Result<(u16, Vec<u8>), String> {
+) -> Result<(u16, Vec<u8>, Vec<String>), String> {
     if request_body.is_empty() || request_body.len() > MAX_REQUEST_BODY_BYTES {
         return Err("HTTPS 请求体为空或超过允许大小。".to_string());
     }
@@ -175,9 +186,35 @@ pub async fn post_json_bounded(
     read_bounded_response(response, max_response_bytes).await
 }
 
+/// Compatibility wrapper for JSON-only endpoints that must not establish a
+/// browser session. Session bootstrap callers must use the header-preserving API.
+pub async fn post_json_bounded(
+    endpoint: &str,
+    request_body: &[u8],
+    max_response_bytes: usize,
+) -> Result<(u16, Vec<u8>), String> {
+    let (status, body, set_cookie_headers) =
+        post_json_bounded_with_headers(endpoint, request_body, max_response_bytes).await?;
+    if !set_cookie_headers.is_empty() {
+        return Err("JSON-only HTTPS endpoint unexpectedly returned Set-Cookie headers.".to_string());
+    }
+    Ok((status, body))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preserves_multiple_set_cookie_headers_without_comma_joining() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.append(reqwest::header::SET_COOKIE, "GPSESSION=one; Path=/; Secure; HttpOnly".parse().unwrap());
+        headers.append(reqwest::header::SET_COOKIE, "GPDEVICE=two; Path=/; Secure; HttpOnly".parse().unwrap());
+        let cookies = collect_set_cookie_headers(&headers).unwrap();
+        assert_eq!(cookies.len(), 2);
+        assert_eq!(cookies[0], "GPSESSION=one; Path=/; Secure; HttpOnly");
+        assert_eq!(cookies[1], "GPDEVICE=two; Path=/; Secure; HttpOnly");
+    }
 
     #[test]
     fn accepts_only_https_dns_endpoints_without_ambient_url_data() {
