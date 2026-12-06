@@ -66,6 +66,8 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   const screenshot = await fetch(base + "/api/gamepilot/sessions/123e4567-e89b-42d3-a456-426614174000/screenshot", { headers });
   assert.equal(screenshot.status, 200);
   assert.equal(screenshot.headers.get("content-type"), "image/jpeg");
+  const throttledScreenshot = await fetch(base + "/api/gamepilot/sessions/123e4567-e89b-42d3-a456-426614174000/screenshot", { headers });
+  assert.equal(throttledScreenshot.status, 429);
   const events = await fetch(base + "/api/gamepilot/sessions/123e4567-e89b-42d3-a456-426614174000/events", { headers });
   assert.equal(events.status, 200);
   const closed = await fetch(base + "/api/gamepilot/sessions/123e4567-e89b-42d3-a456-426614174000/close", { method: "POST", headers });
