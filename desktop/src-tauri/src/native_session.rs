@@ -126,10 +126,27 @@ pub fn is_public_routable_ip(address: std::net::IpAddr) -> bool {
             let in_2001_special = octets[0] == 0x20 && octets[1] == 0x01
                 && (octets[2] & 0xfe) == 0x00; // 2001::/23
             let in_6to4 = octets[0] == 0x20 && octets[1] == 0x02;
-            let in_documentation = octets[0] == 0x3f && (octets[1] & 0xf0) == 0xf0; // 3fff::/20
+            let in_documentation = octets[0] == 0x3f && octets[1] == 0xff && (octets[2] & 0xf0) == 0x00; // 3fff::/20
             in_global_unicast && !in_2001_special && !in_6to4 && !in_documentation
         }
     }
+}
+
+/// Validates a complete DNS answer set. A mixed public/private answer is
+/// rejected as a whole rather than selecting only its public members.
+pub fn validate_dns_answers(
+    addresses: &[std::net::IpAddr],
+) -> Result<Vec<std::net::IpAddr>, String> {
+    if addresses.is_empty() || addresses.iter().any(|address| !is_public_routable_ip(*address)) {
+        return Err("网站域名解析结果包含非公网地址，已拒绝连接。".to_string());
+    }
+    let mut unique = Vec::new();
+    for address in addresses {
+        if !unique.contains(address) {
+            unique.push(*address);
+        }
+    }
+    Ok(unique)
 }
 
 fn is_canonical_dns_host(host: &str) -> bool {
@@ -331,6 +348,24 @@ mod tests {
         ] {
             assert!(validate_set_cookie_headers(&[header.to_string()], "app.example.com").is_err(), "{header}");
         }
+    }
+
+    #[test]
+    fn rejects_empty_or_mixed_dns_answer_sets_and_deduplicates_public_answers() {
+        assert!(validate_dns_answers(&[]).is_err());
+        let mixed = vec![
+            "8.8.8.8".parse().unwrap(),
+            "127.0.0.1".parse().unwrap(),
+        ];
+        assert!(validate_dns_answers(&mixed).is_err());
+
+        let public = vec![
+            "8.8.8.8".parse().unwrap(),
+            "1.1.1.1".parse().unwrap(),
+            "8.8.8.8".parse().unwrap(),
+        ];
+        let validated = validate_dns_answers(&public).unwrap();
+        assert_eq!(validated.len(), 2);
     }
 
     #[test]
