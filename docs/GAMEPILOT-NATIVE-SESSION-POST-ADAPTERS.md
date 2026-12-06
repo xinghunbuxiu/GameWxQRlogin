@@ -138,3 +138,17 @@ This is a trust-boundary improvement, not a complete SSRF defense. DNS resolutio
 Rust now exposes an internal `find_site_integration_by_origin` lookup that normalizes an HTTPS origin and resolves it only from the Rust-owned registry. Pending OAuth transactions now capture the resolved integration ID/version, normalized Origin, exact exchange/bootstrap endpoint strings, and an origin-derived WebView profile key plus the originating WebView label. Callback observation and deep-link consumption re-resolve the current registry record and invalidate the transaction if the record was edited or deleted. The deep-link receiver still discards the opaque ticket; no native HTTP redemption or cookie installation is enabled.
 
 The pending transaction remains process-memory-only. The label/profile-key binding is groundwork for pinning the actual native WebView handle and data store; it does not establish platform storage isolation by itself. The website-issued one-time handoff ticket remains authoritative when authorization completes in an external browser or genuine WeChat client, so local observation of the website callback is not required.
+
+
+## Native HTTPS transport foundation (implemented, not yet wired to OAuth)
+
+`desktop/src-tauri/src/native_transport.rs` now contains an isolated native POST transport:
+
+- Uses Hickory's Tokio resolver with a bounded DNS lookup timeout and a single configured attempt.
+- Validates the complete A/AAAA answer set with the deny-by-default public-address validator; any private or special-use address rejects the whole set.
+- Pins the validated socket addresses into the HTTP client's resolver override. The request URL retains the original DNS hostname, so TLS certificate validation and SNI remain tied to that hostname rather than the pinned IP.
+- Uses a dedicated reqwest client with Rustls, `no_proxy()`, HTTPS-only mode, redirects disabled, connect/request timeouts, and no cookie store.
+- Rejects non-2xx responses and enforces request and streamed response body bounds; it does not trust Content-Length as the only size check.
+- Endpoint validation rejects non-HTTPS URLs, IP literals, URL credentials, query strings and fragments.
+
+The transport is currently a native Rust helper only. It is not invoked by the OAuth/deep-link receiver, and no ticket or challenge is sent over the network. Its current unit tests cover endpoint policy and client construction; mock HTTPS integration tests for redirect responses, oversized streamed bodies, TLS hostname mismatch, DNS rebinding and timeout behavior are still required before enabling redemption. Do not treat the presence of this module as proof of production SSRF resistance or end-to-end authorization.
