@@ -87,29 +87,33 @@ export default function BrowserPanel() {
       if (!siteWindowLabels.includes(payload.label)) return;
       handleExternalLink(payload.url);
     });
-    attach<{ label: string; url: string }>("gamepilot://browser-popup-request", payload => {
+    attach<{ label: string; requestId: string; url: string }>("gamepilot://browser-popup-request", payload => {
       if (!siteWindowLabels.includes(payload.label)) return;
       const target = classifyNavigation(payload.url);
-      if (target.kind !== "web") {
-        handleExternalLink(payload.url);
+      if (target.kind === "blocked") {
+        setMessage(target.reason ?? "网页弹窗目标无效，已拦截。");
         return;
       }
-      if (!profileOrigin) {
-        setMessage("无法确认弹窗所属网站会话，已拦截。");
-        return;
-      }
-      if (!window.confirm(`网页请求打开新窗口：\\n${target.url}\\n\\n是否在 GamePilot 新窗口中打开？`)) {
+      const prompt = target.kind === "external"
+        ? `网页请求调用系统应用（${new URL(target.url).protocol.replace(/:$/, "")}）。\\n是否继续？`
+        : `网页请求打开新窗口：\\n${target.url}\\n\\n是否在 GamePilot 新窗口中打开？`;
+      if (!window.confirm(prompt)) {
         setMessage("已取消网页弹窗。");
         return;
       }
-      void invoke<string>("open_browser_popup", { origin: profileOrigin, url: target.url })
-        .then(label => {
-          setWindowLabel(label);
-          setSiteWindowLabels(current => current.includes(label) ? current : [...current, label]);
-          setAddress(sanitizeHistoryUrl(target.url));
-          setMessage("已在独立窗口中打开网页弹窗，并沿用来源网站的会话配置档。");
-        })
-        .catch(error => setMessage("打开网页弹窗失败：" + String(error)));
+      void invoke<string>("open_browser_popup_request", {
+        sourceLabel: payload.label,
+        requestId: payload.requestId,
+      }).then(label => {
+        if (label === "external") {
+          setMessage("已交给系统默认应用处理外部链接。");
+          return;
+        }
+        setWindowLabel(label);
+        setSiteWindowLabels(current => current.includes(label) ? current : [...current, label]);
+        setAddress(sanitizeHistoryUrl(target.url));
+        setMessage("已在独立窗口中打开网页弹窗，并沿用来源网站的会话配置档。");
+      }).catch(error => setMessage("打开网页弹窗失败：" + String(error)));
     });
     attach<{ label: string; url: string; success: boolean; message: string; path?: string }>("gamepilot://browser-download", payload => {
       if (!siteWindowLabels.includes(payload.label)) return;
