@@ -39,6 +39,10 @@ pub struct ExchangeResponse {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidatedSessionCookie {
+    /// Exact DNS host from the pinned website origin; never a parent domain.
+    pub host: String,
+    /// v1 only accepts host-only cookies; adapters must preserve this scope.
+    pub host_only: bool,
     pub name: String,
     pub value: String,
     pub path: String,
@@ -345,6 +349,8 @@ pub fn validate_set_cookie_headers(
         }
 
         cookies.push(ValidatedSessionCookie {
+            host: expected_host.to_string(),
+            host_only: true,
             name: name.to_string(),
             value: value.to_string(),
             path,
