@@ -50,7 +50,7 @@ test("real browser navigation, structured actions and JPEG screenshot work end-t
     assert.equal(secondNavigation.outcome, "success");
     const back = await manager.traverseHistory(session.sessionId, "back");
     assert.equal(back.outcome, "success");
-    assert.match(back.url, /127\\.0\\.0\\.1:\\d+\\/$/);
+    assert.match(back.url, /127\.0\.0\.1:\d+\/$//);
     const forward = await manager.traverseHistory(session.sessionId, "forward");
     assert.equal(forward.outcome, "success");
     assert.match(forward.url, /\\/second$/);
