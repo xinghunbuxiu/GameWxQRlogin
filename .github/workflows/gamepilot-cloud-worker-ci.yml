@@ -1,0 +1,32 @@
+name: GamePilot Cloud Worker CI
+
+on:
+  push:
+    branches:
+      - feature/gamepilot-playwright-cloud
+    paths:
+      - "cloud/worker/**"
+      - ".github/workflows/gamepilot-cloud-worker-ci.yml"
+  pull_request:
+    paths:
+      - "cloud/worker/**"
+      - ".github/workflows/gamepilot-cloud-worker-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  worker-typecheck:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloud/worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cloud/worker/package.json
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
