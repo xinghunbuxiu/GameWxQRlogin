@@ -46,6 +46,15 @@ test("real browser navigation, structured actions and JPEG screenshot work end-t
     assert.equal(navigation.outcome, "success");
     assert.equal(navigation.screenshotAvailable, true);
 
+    const secondNavigation = await manager.navigate(session.sessionId, fixtureUrl + "second");
+    assert.equal(secondNavigation.outcome, "success");
+    const back = await manager.traverseHistory(session.sessionId, "back");
+    assert.equal(back.outcome, "success");
+    assert.match(back.url, /127\\.0\\.0\\.1:\\d+\\/$/);
+    const forward = await manager.traverseHistory(session.sessionId, "forward");
+    assert.equal(forward.outcome, "success");
+    assert.match(forward.url, /\\/second$/);
+
     const actions = [
       { type: "fill", selector: "#email", value: "user@example.invalid" },
       { type: "type", selector: "#code", value: "1234" },
@@ -64,8 +73,8 @@ test("real browser navigation, structured actions and JPEG screenshot work end-t
     }
 
     const events = manager.listEvents(session.sessionId);
-    assert.equal(events?.length, 10);
-    assert.deepEqual(events?.slice(1).map(event => event.action), actions.map(action => action.type));
+    assert.equal(events?.length, 13);
+    assert.deepEqual(events?.slice(4).map(event => event.action), actions.map(action => action.type));
 
     const screenshot = await manager.screenshot(session.sessionId);
     assert.ok(screenshot.length > 4);
