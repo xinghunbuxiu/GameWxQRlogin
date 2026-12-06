@@ -381,6 +381,10 @@ where
         return None;
     }
 
+    // Expired transactions are not useful and must not accumulate when
+    // browser windows are abandoned without a matching deep-link callback.
+    pending.retain(|_, item| item.created_at.elapsed() <= Duration::from_secs(600));
+
     let profile_id = browser_profile_id(&integration.origin);
     pending.insert(label.to_string(), PendingBrowserOAuth {
         state,
@@ -695,6 +699,7 @@ async fn clear_browser_profile(app: tauri::AppHandle, origin: String) -> Result<
     let profile = browser_profile_id(&normalized_origin);
     let label = browser_window_label(&profile);
 
+    clear_browser_oauth(&label);
     if let Some(window) = app.get_webview_window(&label) {
         window.close().map_err(|error| format!("关闭网站窗口失败：{error}"))?;
     }
@@ -747,6 +752,7 @@ async fn clear_all_browser_profiles(app: tauri::AppHandle) -> Result<usize, Stri
         let windows = app.webview_windows();
         for (label, window) in windows {
             if label.starts_with("gamepilot-web-") || label.starts_with("gamepilot-popup-") {
+                clear_browser_oauth(&label);
                 window.close().map_err(|error| format!("关闭网页窗口失败：{error}"))?;
             }
         }
@@ -787,6 +793,7 @@ async fn clear_all_browser_profiles(app: tauri::AppHandle) -> Result<usize, Stri
 
 #[tauri::command]
 fn close_browser_window(app: tauri::AppHandle, label: String) -> Result<(), String> {
+    clear_browser_oauth(&label);
     if let Some(window) = app.get_webview_window(&label) {
         window.close().map_err(|error| format!("关闭浏览器窗口失败：{error}"))?;
     }
