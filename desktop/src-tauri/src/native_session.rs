@@ -113,30 +113,45 @@ pub async fn exchange_handoff_ticket(
 
 /// Performs the one-shot session Bootstrap call and validates every cookie
 /// against the website origin host. Cookie installation is a separate step.
-fn validate_bootstrap_endpoint_host(endpoint: &str, expected_host: &str) -> Result<(), String> {
-    if !is_canonical_dns_host(expected_host) {
-        return Err("网站会话 Cookie 的目标 Host 无效。".to_string());
+fn validate_bootstrap_endpoint(endpoint: &str, expected_origin: &str) -> Result<String, String> {
+    let expected = url::Url::parse(expected_origin)
+        .map_err(|_| "原始网站 Origin 无效。".to_string())?;
+    if expected.scheme() != "https"
+        || expected.path() != "/"
+        || expected.query().is_some()
+        || expected.fragment().is_some()
+        || !expected.username().is_empty()
+        || expected.password().is_some()
+    {
+        return Err("原始网站 Origin 无效。".to_string());
     }
+
     let parsed = url::Url::parse(endpoint)
         .map_err(|_| "网站 Bootstrap endpoint 无效。".to_string())?;
     if parsed.scheme() != "https"
-        || parsed.host_str() != Some(expected_host)
+        || parsed.origin() != expected.origin()
         || !parsed.username().is_empty()
         || parsed.password().is_some()
+        || parsed.path() == "/"
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
     {
-        return Err("网站 Bootstrap endpoint 必须与原始网站 Host 完全一致。".to_string());
+        return Err("网站 Bootstrap endpoint 必须与原始网站 Origin 完全同源。".to_string());
     }
-    Ok(())
+
+    parsed.host_str()
+        .map(str::to_string)
+        .ok_or_else(|| "网站 Bootstrap endpoint Host 无效。".to_string())
 }
 
 /// Performs the one-shot session Bootstrap call and validates every cookie
-/// against the exact HTTPS website origin host. Cookie installation is separate.
+/// against the exact HTTPS website origin. Cookie installation is separate.
 pub async fn bootstrap_session(
     endpoint: &str,
-    expected_host: &str,
+    expected_origin: &str,
     challenge: &str,
 ) -> Result<Vec<ValidatedSessionCookie>, String> {
-    validate_bootstrap_endpoint_host(endpoint, expected_host)?;
+    let expected_host = validate_bootstrap_endpoint(endpoint, expected_origin)?;
     if !is_base64url_token(challenge, 32, 512) {
         return Err("网站 Bootstrap challenge 格式无效。".to_string());
     }
@@ -144,7 +159,7 @@ pub async fn bootstrap_session(
     let body = serde_json::to_vec(&request)
         .map_err(|_| "无法构造 Session Bootstrap 请求。".to_string())?;
     let headers = crate::native_transport::post_json_bootstrap(endpoint, &body).await?;
-    validate_set_cookie_headers(&headers, expected_host)
+    validate_set_cookie_headers(&headers, &expected_host)
 }
 
 pub fn validate_exchange_response(
@@ -453,23 +468,35 @@ mod tests {
     }
 
     #[test]
-    fn bootstrap_endpoint_must_match_exact_https_website_host() {
-        assert!(validate_bootstrap_endpoint_host(
-            "https://app.example.com/api/session/bootstrap",
+    fn bootstrap_endpoint_must_match_exact_website_origin() {
+        assert_eq!(
+            validate_bootstrap_endpoint(
+                "https://app.example.com/api/session/bootstrap",
+                "https://app.example.com",
+            ).unwrap(),
             "app.example.com",
-        ).is_ok());
-        for endpoint in [
-            "http://app.example.com/api/session/bootstrap",
-            "https://example.com/api/session/bootstrap",
-            "https://sub.app.example.com/api/session/bootstrap",
-            "https://user@app.example.com/api/session/bootstrap",
-            "https://user:pass@app.example.com/api/session/bootstrap",
+        );
+        assert_eq!(
+            validate_bootstrap_endpoint(
+                "https://app.example.com:8443/api/session/bootstrap",
+                "https://app.example.com:8443",
+            ).unwrap(),
+            "app.example.com",
+        );
+        for (endpoint, origin) in [
+            ("http://app.example.com/api/session/bootstrap", "https://app.example.com"),
+            ("https://example.com/api/session/bootstrap", "https://app.example.com"),
+            ("https://sub.app.example.com/api/session/bootstrap", "https://app.example.com"),
+            ("https://app.example.com:8443/api/session/bootstrap", "https://app.example.com"),
+            ("https://user@app.example.com/api/session/bootstrap", "https://app.example.com"),
+            ("https://app.example.com/", "https://app.example.com"),
+            ("https://app.example.com/api/session/bootstrap?next=/", "https://app.example.com"),
         ] {
-            assert!(validate_bootstrap_endpoint_host(endpoint, "app.example.com").is_err(), "{endpoint}");
+            assert!(validate_bootstrap_endpoint(endpoint, origin).is_err(), "{endpoint} vs {origin}");
         }
-        assert!(validate_bootstrap_endpoint_host(
+        assert!(validate_bootstrap_endpoint(
             "https://app.example.com/api/session/bootstrap",
-            "Example.com",
+            "http://app.example.com",
         ).is_err());
     }
 
