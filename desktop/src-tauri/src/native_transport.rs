@@ -114,7 +114,9 @@ fn validate_content_length(content_length: Option<u64>, limit: usize) -> Result<
 
 fn append_bounded_chunk(body: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<(), String> {
     if body.len().saturating_add(chunk.len()) > limit {
+        // Overwrite the accumulated bytes before dropping the logical contents.
         body.fill(0);
+        body.clear();
         return Err("HTTPS 响应体超过允许大小。".to_string());
     }
     body.extend_from_slice(chunk);
