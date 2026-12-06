@@ -16,7 +16,7 @@ export type TimelineEvent = {
   sequence: number;
   occurredAt: string;
   type: "navigation" | "action";
-  action?: "click" | "fill" | "type" | "scroll" | "wait" | "select" | "press" | "click_at";
+  action?: "click" | "fill" | "type" | "scroll" | "wait" | "select" | "press" | "click_at" | "drag";
   url: string;
   outcome: "success" | "failed";
   durationMs: number;
@@ -148,18 +148,19 @@ export class SessionManager {
     if (!session) throw new Error("session not found");
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("invalid action");
     const action = input as Record<string, unknown>;
-    const allowed = new Set(["click", "fill", "type", "scroll", "wait", "select", "press", "click_at"]);
-    type BrowserActionType = "click" | "fill" | "type" | "scroll" | "wait" | "select" | "press" | "click_at";
+    const allowed = new Set(["click", "fill", "type", "scroll", "wait", "select", "press", "click_at", "drag"]);
+    type BrowserActionType = "click" | "fill" | "type" | "scroll" | "wait" | "select" | "press" | "click_at" | "drag";
     if (typeof action.type !== "string" || !allowed.has(action.type)) throw new Error("unsupported action");
     const actionType = action.type as BrowserActionType;
-    const coordinateAction = actionType === "click_at";
-    const allowedFields = coordinateAction ? ["type", "x", "y"] : ["type", "selector", "value", "timeoutMs"];
+    const coordinateAction = actionType === "click_at" || actionType === "drag";
+    const allowedFields = actionType === "click_at" ? ["type", "x", "y"] : actionType === "drag" ? ["type", "x", "y", "toX", "toY"] : ["type", "selector", "value", "timeoutMs"];
     if (Object.keys(action).some(key => !allowedFields.includes(key))) throw new Error("unexpected action field");
     if (coordinateAction) {
       const { width, height } = session.page.viewportSize() ?? { width: 0, height: 0 };
-      if (!Number.isInteger(action.x) || !Number.isInteger(action.y) ||
-          (action.x as number) < 0 || (action.y as number) < 0 ||
-          (action.x as number) >= width || (action.y as number) >= height) {
+      const coords = actionType === "drag" ? [action.x, action.y, action.toX, action.toY] : [action.x, action.y];
+      if (!coords.every(value => Number.isInteger(value) && (value as number) >= 0) ||
+          (action.x as number) >= width || (action.y as number) >= height ||
+          (actionType === "drag" && ((action.toX as number) >= width || (action.toY as number) >= height))) {
         throw new Error("click coordinates are outside the viewport");
       }
     } else if (typeof action.selector !== "string" || action.selector.length < 1 ||
@@ -181,8 +182,13 @@ export class SessionManager {
     let outcome: TimelineEvent["outcome"] = "success";
     let errorMessage: string | undefined;
     try {
-      if (coordinateAction) {
+      if (actionType === "click_at") {
         await session.page.mouse.click(action.x as number, action.y as number);
+      } else if (actionType === "drag") {
+        await session.page.mouse.move(action.x as number, action.y as number);
+        await session.page.mouse.down();
+        try { await session.page.mouse.move(action.toX as number, action.toY as number, { steps: 8 }); }
+        finally { await session.page.mouse.up(); }
       } else {
         const locator = session.page.locator(`css=${action.selector as string}`);
         if (await locator.count() !== 1) throw new Error("selector must match exactly one element");
