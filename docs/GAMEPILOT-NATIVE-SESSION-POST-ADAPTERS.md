@@ -259,3 +259,17 @@ The Tauri 2.13.0 lockfile resolves Wry 0.58.2. The immutable Wry source revision
   - cookie_from_wkwebview always reads NSHTTPCookie.domain and assigns it to the Rust Cookie builder.
 
 These source facts establish that Wry's abstraction does not preserve an explicit host-only bit in its round-trip model. They do not, by themselves, prove whether WebView2 or Foundation will store/send a cookie with host-only semantics when given an empty domain. That platform behavior remains unverified and must be tested on actual Windows and macOS runtimes before enabling installation.
+
+
+### Platform semantics refinement — Apple exact-host domain mapping (2026-12-06)
+
+A follow-up review of the current Apple API documentation clarifies an important distinction:
+
+- Foundation documents that an HTTPCookie.domain value **without a leading dot** is sent only to the exact host; a value with a leading dot can be sent to other hosts in that domain: https://developer.apple.com/documentation/foundation/httpcookie/domain
+- WKHTTPCookieStore is obtained from the WKWebsiteDataStore attached to the specific WKWebView, and its setCookie method adds the supplied cookie to that store: https://developer.apple.com/documentation/webkit/wkhttpcookiestore and https://developer.apple.com/documentation/webkit/wkhttpcookiestore/setcookie%28_%3Acompletionhandler%3A%29
+
+This makes an Apple adapter using the exact host without a leading dot a **documented candidate**, rather than an unknown mapping. It still does not prove that Wry's empty-domain conversion is safe, nor that every required attribute and profile boundary survives the actual WKWebView runtime. The adapter must construct the cookie with the exact host (not an empty domain and not a leading-dot domain), install it only in the originating WKWebsiteDataStore, then verify actual HTTP requests to the exact host and a sibling host on supported macOS versions.
+
+Windows remains unresolved: WebView2 exposes a Domain property and CreateCookie requires a domain value, but the documented API surface does not expose a separate host-only flag. Its documentation distinguishes values such as .bing.com, bing.com, and www.bing.com; this is not sufficient evidence that a cookie created for app.example.com cannot be sent to sub.app.example.com. Do not enable Windows installation until a real WebView2 runtime test proves exact-host-only transmission, or a lower-level supported API is identified.
+
+**Updated decision:** macOS may proceed to a narrowly scoped native adapter prototype with runtime scope tests; Windows remains blocked pending proof. Neither platform is production-ready, and the production redemption coordinator remains disconnected. The prior blanket warning against setting domain(expected_host) applies to using the generic Wry path as an assumed cross-platform fix; it does not prohibit testing Apple's documented no-leading-dot exact-host mapping in a dedicated Apple adapter.
