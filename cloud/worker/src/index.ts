@@ -22,11 +22,10 @@ function authorized(req: IncomingMessage): boolean {
   const candidate = Buffer.from(supplied.slice(7));
   const expected = Buffer.from(token);
   return candidate.length === expected.length && candidate.length > 0 &&
-    (awaitlessTimingSafeEqual(candidate, expected));
+    timingSafeEqual(candidate, expected);
 }
 
-function awaitlessTimingSafeEqual(a: Buffer, b: Buffer): boolean {
-  // Constant-time comparison for equal-length bearer tokens.
+function timingSafeEqual(a: Buffer, b: Buffer): boolean {
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a[i]! ^ b[i]!;
   return diff === 0;
@@ -67,6 +66,30 @@ const server = createServer(async (req, res) => {
     } catch (error) {
       send(res, 503, { error: error instanceof Error ? error.message : "session creation failed" });
     }
+    return;
+  }
+
+  const sessionMatch = url.pathname.match(/^\/v1\/sessions\/([0-9a-f-]{36})$/i);
+  if (req.method === "POST" && sessionMatch) {
+    try {
+      const body = await readJson(req) as { url?: unknown };
+      if (typeof body.url !== "string") {
+        send(res, 400, { error: "url must be a string" });
+        return;
+      }
+      const event = await manager.navigate(sessionMatch[1]!, body.url);
+      send(res, event.outcome === "success" ? 200 : 502, { event });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "navigation failed";
+      send(res, message === "session not found" ? 404 : 400, { error: message });
+    }
+    return;
+  }
+
+  const eventsMatch = url.pathname.match(/^\/v1\/sessions\/([0-9a-f-]{36})\/events$/i);
+  if (req.method === "GET" && eventsMatch) {
+    const events = manager.listEvents(eventsMatch[1]!);
+    send(res, events ? 200 : 404, events ? { events } : { error: "session not found" });
     return;
   }
 
