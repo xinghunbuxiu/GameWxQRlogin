@@ -2,6 +2,7 @@
 
 mod integration_registry;
 mod native_session;
+mod native_transport;
 
 use serde::Serialize;
 use std::{
