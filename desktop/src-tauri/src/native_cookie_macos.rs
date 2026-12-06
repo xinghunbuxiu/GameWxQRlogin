@@ -34,7 +34,12 @@ fn expected_https_host(origin: &str) -> Result<String, String> {
 }
 
 fn build_exact_host_cookie(cookie: &ValidatedSessionCookie, expected_host: &str) -> Result<Cookie<'static>, String> {
-    if !cookie.host_only
+    // The current Tauri/Wry mapping must populate a concrete Domain value.
+    // That cannot preserve the cookie-prefix invariant that __Host- cookies
+    // have no Domain attribute at all. Fail closed rather than silently
+    // weakening a server-issued __Host- cookie.
+    if cookie.name.to_ascii_lowercase().starts_with("__host-")
+        || !cookie.host_only
         || !cookie.host.eq_ignore_ascii_case(expected_host)
         || cookie.host.is_empty()
         || cookie.host.starts_with('.')
@@ -158,7 +163,11 @@ mod tests {
     }
 
     #[test]
-    fn rejects_parent_domain_and_non_host_only_cookie() {
+    fn rejects_host_prefix_parent_domain_and_non_host_only_cookie() {
+        let mut host_prefix = cookie("login.example.com");
+        host_prefix.name = "__Host-gamepilot_session".to_string();
+        assert!(build_exact_host_cookie(&host_prefix, "login.example.com").is_err());
+
         let mut parent = cookie("login.example.com");
         parent.host = "example.com".to_string();
         assert!(build_exact_host_cookie(&parent, "login.example.com").is_err());
