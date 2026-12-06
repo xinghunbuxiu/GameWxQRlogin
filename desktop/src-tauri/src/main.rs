@@ -37,6 +37,21 @@ fn pending_browser_popups() -> &'static Mutex<HashMap<String, PendingBrowserPopu
     PENDING_BROWSER_POPUPS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+fn take_pending_browser_popup(
+    pending: &mut HashMap<String, PendingBrowserPopup>,
+    source_label: &str,
+    request_id: &str,
+) -> Option<PendingBrowserPopup> {
+    let item = pending.remove(request_id)?;
+    if item.source_label != source_label
+        || item.created_at.elapsed() > Duration::from_secs(60)
+        || !browser_label_matches_origin(source_label, &item.origin)
+    {
+        return None;
+    }
+    Some(item)
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AdbDevice {
@@ -776,15 +791,8 @@ async fn open_browser_popup_request(
     let request = {
         let mut pending = pending_browser_popups().lock()
             .map_err(|_| "网页弹窗请求暂不可用。".to_string())?;
-        let item = pending.remove(&request_id)
-            .ok_or_else(|| "网页弹窗请求不存在或已被消费。".to_string())?;
-        if item.source_label != source_label
-            || item.created_at.elapsed() > Duration::from_secs(60)
-            || !browser_label_matches_origin(&source_label, &item.origin)
-        {
-            return Err("网页弹窗请求来源或有效期校验失败。".to_string());
-        }
-        item
+        take_pending_browser_popup(&mut pending, &source_label, &request_id)
+            .ok_or_else(|| "网页弹窗请求不存在、已消费或来源校验失败。".to_string())?
     };
 
     if matches!(request.target.scheme(), "mailto" | "tel" | "weixin") {
@@ -1262,6 +1270,56 @@ mod tests {
     }
 
     use super::{browser_profile_id, browser_window_label, inspect_browser_oauth_navigation, is_target_game_installed, parse_browser_url, parse_external_url, redirect_target_matches, safe_download_filename, single_query_value, validate_adb_endpoint, TARGET_GAME_PACKAGE};
+
+    #[test]
+    fn popup_request_is_one_shot_and_bound_to_its_source_window() {
+        let origin = "https://popup-source.example.test";
+        let label = super::browser_window_label(&super::browser_profile_id(origin));
+        let mut pending = HashMap::new();
+        pending.insert("request-1".to_string(), super::PendingBrowserPopup {
+            source_label: label.clone(),
+            origin: origin.to_string(),
+            target: url::Url::parse("https://identity.example.test/authorize?code=secret").unwrap(),
+            created_at: std::time::Instant::now(),
+        });
+
+        let accepted = super::take_pending_browser_popup(&mut pending, &label, "request-1").unwrap();
+        assert_eq!(accepted.target.host_str(), Some("identity.example.test"));
+        assert!(super::take_pending_browser_popup(&mut pending, &label, "request-1").is_none());
+    }
+
+    #[test]
+    fn popup_request_rejects_wrong_source_and_consumes_the_handle() {
+        let origin = "https://popup-owner.example.test";
+        let label = super::browser_window_label(&super::browser_profile_id(origin));
+        let other_label = super::browser_window_label(&super::browser_profile_id("https://other.example.test"));
+        let mut pending = HashMap::new();
+        pending.insert("request-2".to_string(), super::PendingBrowserPopup {
+            source_label: label.clone(),
+            origin: origin.to_string(),
+            target: url::Url::parse("https://identity.example.test/authorize").unwrap(),
+            created_at: std::time::Instant::now(),
+        });
+
+        assert!(super::take_pending_browser_popup(&mut pending, &other_label, "request-2").is_none());
+        assert!(super::take_pending_browser_popup(&mut pending, &label, "request-2").is_none());
+    }
+
+    #[test]
+    fn popup_request_rejects_expired_handles() {
+        let origin = "https://popup-expired.example.test";
+        let label = super::browser_window_label(&super::browser_profile_id(origin));
+        let mut pending = HashMap::new();
+        pending.insert("request-3".to_string(), super::PendingBrowserPopup {
+            source_label: label.clone(),
+            origin: origin.to_string(),
+            target: url::Url::parse("https://identity.example.test/authorize").unwrap(),
+            created_at: std::time::Instant::now() - std::time::Duration::from_secs(61),
+        });
+
+        assert!(super::take_pending_browser_popup(&mut pending, &label, "request-3").is_none());
+        assert!(!pending.contains_key("request-3"));
+    }
 
     #[test]
     fn browser_accepts_only_http_and_https_urls() {
