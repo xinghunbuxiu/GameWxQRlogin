@@ -12,6 +12,7 @@ export type SessionSummary = {
   browserVersion: string;
   createdAt: string;
 };
+export type TabSummary = { tabId: string; url: string; title: string; active: boolean };
 export type TimelineEvent = {
   sequence: number;
   occurredAt: string;
@@ -28,12 +29,16 @@ type ActiveSession = SessionSummary & {
   browser: Browser;
   context: BrowserContext;
   page: Page;
+  pages: Map<string, Page>;
+  pageIds: WeakMap<Page, string>;
+  activePageId: string;
   artifactDirectory: string;
   events: TimelineEvent[];
   sequence: number;
 };
 
 const MAX_ACTIVE_SESSIONS = 8;
+const MAX_TABS_PER_SESSION = 5;
 const MAX_TIMELINE_EVENTS = 500;
 const NAVIGATION_TIMEOUT_MS = 30_000;
 const ACTION_TIMEOUT_MS = 10_000;
@@ -95,12 +100,32 @@ export class SessionManager {
       throw error;
     }
 
+    const pages = new Map<string, Page>();
+    const pageIds = new WeakMap<Page, string>();
+    let activePageId = "";
+    const registerPage = (newPage: Page) => {
+      if (pageIds.has(newPage)) return;
+      if (pages.size >= MAX_TABS_PER_SESSION) {
+        void newPage.close().catch(() => undefined);
+        return;
+      }
+      const tabId = randomUUID();
+      pages.set(tabId, newPage);
+      pageIds.set(newPage, tabId);
+      activePageId = tabId;
+      newPage.on("close", () => {
+        pages.delete(tabId);
+        if (activePageId === tabId) activePageId = [...pages.keys()].at(-1) ?? "";
+      });
+    };
+    context.on("page", registerPage);
     const page = await context.newPage();
+    registerPage(page);
     const summary: SessionSummary = {
       sessionId, profile, engine, browserVersion: browser.version(), createdAt: new Date().toISOString()
     };
     this.sessions.set(sessionId, {
-      ...summary, browser, context, page, artifactDirectory, events: [], sequence: 0
+      ...summary, browser, context, page, pages, pageIds, activePageId, artifactDirectory, events: [], sequence: 0
     });
     return summary;
   }
@@ -111,17 +136,19 @@ export class SessionManager {
     const checked = await this.urlValidator(input);
     if (!checked.ok) throw new Error(checked.reason);
 
+    const page = session.pages.get(session.activePageId);
+    if (!page) throw new Error("active tab not found");
     const started = Date.now();
     let outcome: TimelineEvent["outcome"] = "success";
     let errorMessage: string | undefined;
     let screenshotAvailable = false;
     try {
-      await session.page.goto(checked.url.toString(), {
+      await page.goto(checked.url.toString(), {
         waitUntil: "domcontentloaded",
         timeout: NAVIGATION_TIMEOUT_MS
       });
       const screenshotPath = resolve(session.artifactDirectory, `step-${session.sequence + 1}.png`);
-      await session.page.screenshot({ path: screenshotPath, fullPage: false, animations: "disabled" });
+      await page.screenshot({ path: screenshotPath, fullPage: false, animations: "disabled" });
       screenshotAvailable = true;
     } catch (error) {
       outcome = "failed";
@@ -146,17 +173,19 @@ export class SessionManager {
   async traverseHistory(sessionId: string, direction: "back" | "forward"): Promise<TimelineEvent> {
     const session = this.sessions.get(sessionId);
     if (!session) throw new Error("session not found");
+    const page = session.pages.get(session.activePageId);
+    if (!page) throw new Error("active tab not found");
     const started = Date.now();
     let outcome: TimelineEvent["outcome"] = "success";
     let errorMessage: string | undefined;
     let screenshotAvailable = false;
     try {
       const response = direction === "back"
-        ? await session.page.goBack({ waitUntil: "domcontentloaded", timeout: NAVIGATION_TIMEOUT_MS })
-        : await session.page.goForward({ waitUntil: "domcontentloaded", timeout: NAVIGATION_TIMEOUT_MS });
+        ? await page.goBack({ waitUntil: "domcontentloaded", timeout: NAVIGATION_TIMEOUT_MS })
+        : await page.goForward({ waitUntil: "domcontentloaded", timeout: NAVIGATION_TIMEOUT_MS });
       if (!response) throw new Error("history entry unavailable");
       const screenshotPath = resolve(session.artifactDirectory, `step-${session.sequence + 1}.png`);
-      await session.page.screenshot({ path: screenshotPath, fullPage: false, animations: "disabled" });
+      await page.screenshot({ path: screenshotPath, fullPage: false, animations: "disabled" });
       screenshotAvailable = true;
     } catch {
       outcome = "failed";
@@ -166,7 +195,7 @@ export class SessionManager {
       sequence: ++session.sequence,
       occurredAt: new Date().toISOString(),
       type: "navigation",
-      url: safeUrlLabel(session.page.url()),
+      url: safeUrlLabel(page.url()),
       outcome,
       durationMs: Date.now() - started,
       screenshotAvailable,
@@ -180,6 +209,8 @@ export class SessionManager {
   async executeAction(sessionId: string, input: unknown): Promise<TimelineEvent> {
     const session = this.sessions.get(sessionId);
     if (!session) throw new Error("session not found");
+    const page = session.pages.get(session.activePageId);
+    if (!page) throw new Error("active tab not found");
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("invalid action");
     const action = input as Record<string, unknown>;
     const allowed = new Set(["click", "fill", "type", "scroll", "wait", "select", "press", "click_at", "drag", "wheel"]);
@@ -191,7 +222,7 @@ export class SessionManager {
     const allowedFields = actionType === "click_at" ? ["type", "x", "y"] : actionType === "drag" ? ["type", "x", "y", "toX", "toY"] : wheelAction ? ["type", "deltaX", "deltaY"] : ["type", "selector", "value", "timeoutMs"];
     if (Object.keys(action).some(key => !allowedFields.includes(key))) throw new Error("unexpected action field");
     if (coordinateAction) {
-      const { width, height } = session.page.viewportSize() ?? { width: 0, height: 0 };
+      const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
       const coords = actionType === "drag" ? [action.x, action.y, action.toX, action.toY] : [action.x, action.y];
       if (!coords.every(value => Number.isInteger(value) && (value as number) >= 0) ||
           (action.x as number) >= width || (action.y as number) >= height ||
@@ -224,16 +255,16 @@ export class SessionManager {
     let errorMessage: string | undefined;
     try {
       if (wheelAction) {
-        await session.page.mouse.wheel(action.deltaX as number, action.deltaY as number);
+        await page.mouse.wheel(action.deltaX as number, action.deltaY as number);
       } else if (actionType === "click_at") {
-        await session.page.mouse.click(action.x as number, action.y as number);
+        await page.mouse.click(action.x as number, action.y as number);
       } else if (actionType === "drag") {
-        await session.page.mouse.move(action.x as number, action.y as number);
-        await session.page.mouse.down();
-        try { await session.page.mouse.move(action.toX as number, action.toY as number, { steps: 8 }); }
-        finally { await session.page.mouse.up(); }
+        await page.mouse.move(action.x as number, action.y as number);
+        await page.mouse.down();
+        try { await page.mouse.move(action.toX as number, action.toY as number, { steps: 8 }); }
+        finally { await page.mouse.up(); }
       } else {
-        const locator = session.page.locator(`css=${action.selector as string}`);
+        const locator = page.locator(`css=${action.selector as string}`);
         if (await locator.count() !== 1) throw new Error("selector must match exactly one element");
         await locator.waitFor({ state: "visible", timeout });
         switch (actionType) {
@@ -256,7 +287,7 @@ export class SessionManager {
       occurredAt: new Date().toISOString(),
       type: "action",
       action: actionType,
-      url: safeUrlLabel(session.page.url()),
+      url: safeUrlLabel(page.url()),
       outcome,
       durationMs: Date.now() - started,
       screenshotAvailable: false,
@@ -267,10 +298,54 @@ export class SessionManager {
     return event;
   }
 
+
+  async listTabs(sessionId: string): Promise<TabSummary[]> {
+    const session = this.sessions.get(sessionId);
+    if (!session) throw new Error("session not found");
+    const tabs: TabSummary[] = [];
+    for (const [tabId, page] of session.pages) {
+      let title = "";
+      try { title = await page.title(); } catch { /* page may be closing */ }
+      tabs.push({ tabId, url: safeUrlLabel(page.url()), title: title.slice(0, 160), active: tabId === session.activePageId });
+    }
+    return tabs;
+  }
+
+  async createTab(sessionId: string): Promise<TabSummary> {
+    const session = this.sessions.get(sessionId);
+    if (!session) throw new Error("session not found");
+    if (session.pages.size >= MAX_TABS_PER_SESSION) throw new Error("tab capacity reached");
+    const page = await session.context.newPage();
+    const tabId = session.pageIds.get(page);
+    if (!tabId) throw new Error("tab registration failed");
+    session.activePageId = tabId;
+    return { tabId, url: "about:blank", title: "", active: true };
+  }
+
+  async activateTab(sessionId: string, tabId: string): Promise<TabSummary[]> {
+    const session = this.sessions.get(sessionId);
+    if (!session) throw new Error("session not found");
+    if (!session.pages.has(tabId)) throw new Error("tab not found");
+    session.activePageId = tabId;
+    return this.listTabs(sessionId);
+  }
+
+  async closeTab(sessionId: string, tabId: string): Promise<TabSummary[]> {
+    const session = this.sessions.get(sessionId);
+    if (!session) throw new Error("session not found");
+    const page = session.pages.get(tabId);
+    if (!page) throw new Error("tab not found");
+    if (session.pages.size === 1) throw new Error("cannot close the last tab");
+    await page.close();
+    return this.listTabs(sessionId);
+  }
+
   async screenshot(sessionId: string): Promise<Buffer> {
     const session = this.sessions.get(sessionId);
     if (!session) throw new Error("session not found");
-    return session.page.screenshot({ type: "jpeg", quality: 65, fullPage: false, animations: "disabled" });
+    const page = session.pages.get(session.activePageId);
+    if (!page) throw new Error("active tab not found");
+    return page.screenshot({ type: "jpeg", quality: 65, fullPage: false, animations: "disabled" });
   }
 
   listEvents(sessionId: string): TimelineEvent[] | undefined {
