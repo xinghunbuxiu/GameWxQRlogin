@@ -10,3 +10,14 @@
 .screenshot-warning{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;background:#0b1425ed;color:#aebbd0}.screenshot-warning svg{color:#f0b66e}.screenshot-warning b{font-size:13px;color:#e4eafa}.screenshot-warning span{font-size:11px;color:#8796b0;line-height:1.6}
 
 .action-bar input[type=number]{max-width:90px;flex:0 1 90px}
+
+
+.tab-strip{display:flex;align-items:center;gap:8px;min-height:42px;padding:6px 10px;background:#eef1f5;border-bottom:1px solid #dfe4eb;overflow:hidden}
+.tab-list{display:flex;align-items:center;gap:6px;min-width:0;flex:1;overflow-x:auto}
+.browser-tab{display:flex;align-items:center;min-width:110px;max-width:220px;height:30px;border:1px solid #d7dde6;border-radius:7px;background:#e7ebf1;overflow:hidden}
+.browser-tab.active{background:#fff;border-color:#aeb9c9;box-shadow:0 1px 2px #17203312}
+.tab-select{flex:1;min-width:0;height:100%;padding:0 9px;border:0;background:transparent;color:#344054;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;cursor:pointer}
+.tab-close,.new-tab{display:grid;place-items:center;width:26px;height:26px;border:0;border-radius:5px;background:transparent;color:#667085;cursor:pointer}
+.tab-close:hover,.new-tab:hover{background:#e9edf3;color:#172033}
+.tab-close:disabled{opacity:.35;cursor:not-allowed}
+.new-tab{flex:0 0 28px;background:#fff;border:1px solid #d7dde6;font-size:18px}
