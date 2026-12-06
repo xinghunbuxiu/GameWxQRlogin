@@ -15,6 +15,16 @@ function send(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
+function sendImage(res: ServerResponse, status: number, data: Buffer): void {
+  res.writeHead(status, {
+    "content-type": "image/jpeg",
+    "cache-control": "no-store, no-cache, must-revalidate",
+    "x-content-type-options": "nosniff",
+    "content-length": data.length
+  });
+  res.end(data);
+}
+
 function authorized(req: IncomingMessage): boolean {
   if (!token) return false;
   const supplied = req.headers.authorization;
