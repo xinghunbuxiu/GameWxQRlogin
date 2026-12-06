@@ -4,6 +4,7 @@ use hickory_resolver::{
     TokioAsyncResolver,
 };
 use reqwest::{redirect::Policy, Client, Response, Url};
+use url::Host;
 use std::{
     net::{IpAddr, SocketAddr},
     time::Duration,
@@ -49,10 +50,14 @@ fn validate_https_endpoint(endpoint: &str) -> Result<(Url, String, u16), String>
         return Err("原生网络请求只允许无凭据、无查询参数和片段的 HTTPS endpoint。".to_string());
     }
 
-    let host = url
-        .host_str()
-        .ok_or_else(|| "HTTPS endpoint 缺少 Host。".to_string())?
-        .to_ascii_lowercase();
+    let host = match url.host() {
+        Some(Host::Domain(host)) => host.to_ascii_lowercase(),
+        // Url::host_str() renders IPv6 literals with brackets, so parsing that
+        // string as IpAddr is insufficient. Match the typed host variant.
+        Some(Host::Ipv4(_)) | Some(Host::Ipv6(_)) | None => {
+            return Err("HTTPS endpoint 必须使用规范公开 DNS 域名，不能使用 IP literal。".to_string());
+        }
+    };
     if !is_canonical_public_dns_host(&host) {
         return Err("HTTPS endpoint 必须使用规范公开 DNS 域名，不能使用 IP literal 或本机/保留域名。".to_string());
     }
