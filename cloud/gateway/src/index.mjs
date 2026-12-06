@@ -174,6 +174,18 @@ const server = createServer(async (req, res) => {
     } catch (error) { return json(res, 502, { error: error.message }); }
   }
 
+  const tabsMatch = url.pathname.match(/^\/api\/gamepilot\/sessions\/([0-9a-f-]{36})\/tabs$/i);
+  const tabMatch = url.pathname.match(/^\/api\/gamepilot\/sessions\/([0-9a-f-]{36})\/tabs\/([0-9a-f-]{36})\/(activate|close)$/i);
+  if (tabsMatch || tabMatch) {
+    const id = (tabsMatch ?? tabMatch)[1];
+    const ownership = ownedSessions.get(id);
+    if (!ownership || ownership.user !== user) return json(res, 404, { error: "session not found" });
+    try {
+      if (tabsMatch && req.method === "GET") { const result = await callWorker(`/v1/sessions/${id}/tabs`, "GET"); return json(res, result.status, result.data); }
+      if (tabsMatch && req.method === "POST") { const result = await callWorker(`/v1/sessions/${id}/tabs`, "POST"); return json(res, result.status, result.data); }
+      if (tabMatch && req.method === "POST") { const result = await callWorker(`/v1/sessions/${id}/tabs/${tabMatch[2]}/${tabMatch[3]}`, "POST"); return json(res, result.status, result.data); }
+    } catch (error) { return json(res, 502, { error: error.message }); }
+  }
   const session = sessionIdFrom(url.pathname);
   if (session) {
     const ownership = ownedSessions.get(session.id);
