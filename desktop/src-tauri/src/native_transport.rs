@@ -1,6 +1,5 @@
 use crate::native_session::validate_dns_answers;
 use hickory_resolver::{
-    config::{ResolverConfig, ResolverOpts},
     TokioAsyncResolver,
 };
 use reqwest::{redirect::Policy, Client, Response, Url};
@@ -67,11 +66,10 @@ fn validate_https_endpoint(endpoint: &str) -> Result<(Url, String, u16), String>
 }
 
 async fn resolve_and_validate(host: &str, port: u16) -> Result<Vec<SocketAddr>, String> {
-    let mut options = ResolverOpts::default();
-    options.timeout = DNS_TIMEOUT;
-    options.attempts = 1;
-    options.cache_size = 0;
-    let resolver = TokioAsyncResolver::tokio(ResolverConfig::default(), options);
+    // Respect the user's OS resolver configuration (VPN, split DNS, enterprise
+    // DNS, etc.) while enforcing our own hard deadline around the lookup.
+    let resolver = TokioAsyncResolver::tokio_from_system_conf()
+        .map_err(|_| "无法读取系统 DNS 配置。".to_string())?;
 
     let lookup = tokio::time::timeout(DNS_TIMEOUT, resolver.lookup_ip(host))
         .await
