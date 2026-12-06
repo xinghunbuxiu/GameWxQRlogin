@@ -106,6 +106,24 @@ pub async fn exchange_handoff_ticket(
     )
 }
 
+
+/// Performs the one-shot session Bootstrap call and validates every cookie
+/// against the website origin host. Cookie installation is a separate step.
+pub async fn bootstrap_session(
+    endpoint: &str,
+    expected_host: &str,
+    challenge: &str,
+) -> Result<Vec<ValidatedSessionCookie>, String> {
+    if !is_base64url_token(challenge, 32, 512) {
+        return Err("网站 Bootstrap challenge 格式无效。".to_string());
+    }
+    let request = BootstrapRequest { protocol_version: 1, challenge };
+    let body = serde_json::to_vec(&request)
+        .map_err(|_| "无法构造 Session Bootstrap 请求。".to_string())?;
+    let headers = crate::native_transport::post_json_bootstrap(endpoint, &body).await?;
+    validate_set_cookie_headers(&headers, expected_host)
+}
+
 pub fn validate_exchange_response(
     response: ExchangeResponse,
     integration_id: &str,
