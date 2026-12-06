@@ -226,3 +226,18 @@ The closed v1 request/response contract is documented in `docs/GAMEPILOT-WEBSITE
 - Therefore, neither backend currently has sufficient demonstrated semantics to claim that a validated host-only cookie is installed and remains host-only. Do not work around this by setting .domain(expected_host): that would risk widening the cookie's scope. The v1 platform adapter remains blocked until backend behavior is proven by native integration tests or a lower-level platform API that explicitly preserves host-only scope.
 - Current supported status: strict Exchange and Bootstrap produce validated cookie descriptions only. Cookie installation must fail closed; no session_established event may be emitted. Android remains unsupported by Tauri's cookie setter, and Linux is not in the current isolation support target.
 - Required tests before enabling installation: install a host-only cookie on a test HTTPS origin; confirm it is sent to the exact host; confirm it is not sent to a sibling subdomain; read it back without losing scope metadata; confirm profile isolation between two origins; confirm deletion/rollback on partial installation failure.
+
+
+#### Locked Wry source evidence
+
+The Tauri 2.13.0 lockfile resolves Wry 0.58.2. The immutable Wry source revision is 77a538dbd176c31ea3f354ff0c80d1b698862106:
+
+- Windows conversion source: https://github.com/tauri-apps/wry/blob/77a538dbd176c31ea3f354ff0c80d1b698862106/src/webview2/mod.rs
+  - cookie_into_win32 maps a missing Rust domain to an empty HSTRING and passes it to WebView2 CreateCookie.
+  - Wry does not call an IsHostOnly setter; this revision does not reference IsHostOnly at all.
+  - cookie_from_win32 always reads Domain and assigns it to the Rust Cookie builder.
+- macOS conversion source: https://github.com/tauri-apps/wry/blob/77a538dbd176c31ea3f354ff0c80d1b698862106/src/wkwebview/mod.rs
+  - cookie_into_wkwebview maps a missing Rust domain to an empty NSString and inserts it as NSHTTPCookieDomain.
+  - cookie_from_wkwebview always reads NSHTTPCookie.domain and assigns it to the Rust Cookie builder.
+
+These source facts establish that Wry's abstraction does not preserve an explicit host-only bit in its round-trip model. They do not, by themselves, prove whether WebView2 or Foundation will store/send a cookie with host-only semantics when given an empty domain. That platform behavior remains unverified and must be tested on actual Windows and macOS runtimes before enabling installation.
