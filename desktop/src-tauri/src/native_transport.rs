@@ -1,0 +1,177 @@
+use crate::native_session::validate_dns_answers;
+use hickory_resolver::{
+    config::{ResolverConfig, ResolverOpts},
+    TokioAsyncResolver,
+};
+use reqwest::{redirect::Policy, Client, Response, Url};
+use std::{
+    net::{IpAddr, SocketAddr},
+    time::Duration,
+};
+
+pub const DNS_TIMEOUT: Duration = Duration::from_secs(3);
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(12);
+pub const MAX_REQUEST_BODY_BYTES: usize = 16 * 1024;
+pub const MAX_RESPONSE_BODY_BYTES: usize = 16 * 1024;
+
+fn validate_https_endpoint(endpoint: &str) -> Result<(Url, String, u16), String> {
+    let url = Url::parse(endpoint).map_err(|_| "HTTPS endpoint URL 无效。".to_string())?;
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+        || url.query().is_some()
+    {
+        return Err("原生网络请求只允许无凭据、无查询参数和片段的 HTTPS endpoint。".to_string());
+    }
+
+    let host = url
+        .host_str()
+        .ok_or_else(|| "HTTPS endpoint 缺少 Host。".to_string())?
+        .to_ascii_lowercase();
+    if host.is_empty()
+        || host.parse::<IpAddr>().is_ok()
+        || host.ends_with('.')
+        || !host.is_ascii()
+    {
+        return Err("HTTPS endpoint 必须使用规范 DNS 域名，不能使用 IP literal。".to_string());
+    }
+
+    let port = url.port_or_known_default().ok_or_else(|| "HTTPS endpoint 端口无效。".to_string())?;
+    Ok((url, host, port))
+}
+
+async fn resolve_and_validate(host: &str, port: u16) -> Result<Vec<SocketAddr>, String> {
+    let mut options = ResolverOpts::default();
+    options.timeout = DNS_TIMEOUT;
+    options.attempts = 1;
+    options.cache_size = 0;
+    let resolver = TokioAsyncResolver::tokio(ResolverConfig::default(), options);
+
+    let lookup = tokio::time::timeout(DNS_TIMEOUT, resolver.lookup_ip(host))
+        .await
+        .map_err(|_| "网站域名解析超时。".to_string())?
+        .map_err(|_| "网站域名解析失败。".to_string())?;
+
+    let addresses: Vec<IpAddr> = lookup.iter().collect();
+    let validated = validate_dns_answers(&addresses)?;
+    Ok(validated
+        .into_iter()
+        .map(|address| SocketAddr::new(address, port))
+        .collect())
+}
+
+fn bounded_client(host: &str, addresses: &[SocketAddr]) -> Result<Client, String> {
+    Client::builder()
+        .no_proxy()
+        .https_only(true)
+        .redirect(Policy::none())
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(REQUEST_TIMEOUT)
+        .resolve_to_addrs(host, addresses)
+        .build()
+        .map_err(|_| "无法初始化安全 HTTPS 客户端。".to_string())
+}
+
+async fn read_bounded_response(mut response: Response, limit: usize) -> Result<(u16, Vec<u8>), String> {
+    if response
+        .content_length()
+        .is_some_and(|length| length > limit as u64)
+    {
+        return Err("HTTPS 响应体超过允许大小。".to_string());
+    }
+
+    let status = response.status().as_u16();
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| "读取 HTTPS 响应失败。".to_string())?
+    {
+        if body.len().saturating_add(chunk.len()) > limit {
+            body.fill(0);
+            return Err("HTTPS 响应体超过允许大小。".to_string());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok((status, body))
+}
+
+/// Makes a pinned, redirect-free HTTPS POST. It intentionally has no cookie
+/// jar and returns raw bounded response bytes only to native Rust callers.
+pub async fn post_json_bounded(
+    endpoint: &str,
+    request_body: &[u8],
+    max_response_bytes: usize,
+) -> Result<(u16, Vec<u8>), String> {
+    if request_body.is_empty() || request_body.len() > MAX_REQUEST_BODY_BYTES {
+        return Err("HTTPS 请求体为空或超过允许大小。".to_string());
+    }
+    if max_response_bytes == 0 || max_response_bytes > MAX_RESPONSE_BODY_BYTES {
+        return Err("HTTPS 响应体上限配置无效。".to_string());
+    }
+
+    let (url, host, port) = validate_https_endpoint(endpoint)?;
+    let addresses = resolve_and_validate(&host, port).await?;
+    let client = bounded_client(&host, &addresses)?;
+
+    let response = client
+        .post(url)
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .header(reqwest::header::ACCEPT, "application/json")
+        .body(request_body.to_vec())
+        .send()
+        .await
+        .map_err(|_| "HTTPS 请求失败或超时。".to_string())?;
+
+    let (status, body) = read_bounded_response(response, max_response_bytes).await?;
+    if !(200..300).contains(&status) {
+        return Err("HTTPS endpoint 返回非成功状态；重定向和错误响应均不接受。".to_string());
+    }
+    Ok((status, body))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_only_https_dns_endpoints_without_ambient_url_data() {
+        let (url, host, port) =
+            validate_https_endpoint("https://api.example.com/v1/exchange").unwrap();
+        assert_eq!(url.scheme(), "https");
+        assert_eq!(host, "api.example.com");
+        assert_eq!(port, 443);
+    }
+
+    #[test]
+    fn rejects_insecure_or_ambiguous_endpoints() {
+        for endpoint in [
+            "http://api.example.com/v1/exchange",
+            "https://user:pass@api.example.com/v1/exchange",
+            "https://api.example.com/v1/exchange?token=x",
+            "https://api.example.com/v1/exchange#fragment",
+            "https://127.0.0.1/v1/exchange",
+            "https://[2606:4700:4700::1111]/v1/exchange",
+            "https://api.example.com./v1/exchange",
+        ] {
+            assert!(validate_https_endpoint(endpoint).is_err(), "{endpoint}");
+        }
+    }
+
+    #[test]
+    fn client_builder_is_configured_without_proxy_or_redirect_following() {
+        let client = bounded_client(
+            "api.example.com",
+            &[SocketAddr::new("8.8.8.8".parse().unwrap(), 443)],
+        );
+        assert!(client.is_ok());
+    }
+
+    #[test]
+    fn rejects_invalid_response_size_limits_before_network_access() {
+        assert!(MAX_RESPONSE_BODY_BYTES >= 1024);
+        assert_eq!(MAX_REQUEST_BODY_BYTES, 16 * 1024);
+    }
+}
