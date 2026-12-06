@@ -1,0 +1,92 @@
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { SessionManager, type DeviceProfile } from "./session-manager.js";
+
+const manager = new SessionManager();
+const token = process.env.GAMEPILOT_WORKER_TOKEN;
+const port = Number(process.env.PORT ?? 4318);
+const maxBodyBytes = 8 * 1024;
+
+function send(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff"
+  });
+  res.end(JSON.stringify(body));
+}
+
+function authorized(req: IncomingMessage): boolean {
+  if (!token) return false;
+  const supplied = req.headers.authorization;
+  if (!supplied?.startsWith("Bearer ")) return false;
+  const candidate = Buffer.from(supplied.slice(7));
+  const expected = Buffer.from(token);
+  return candidate.length === expected.length && candidate.length > 0 &&
+    (awaitlessTimingSafeEqual(candidate, expected));
+}
+
+function awaitlessTimingSafeEqual(a: Buffer, b: Buffer): boolean {
+  // Constant-time comparison for equal-length bearer tokens.
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i]! ^ b[i]!;
+  return diff === 0;
+}
+
+async function readJson(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buffer.length;
+    if (size > maxBodyBytes) throw new Error("request body too large");
+    chunks.push(buffer);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url ?? "/", "http://worker.local");
+  if (req.method === "GET" && url.pathname === "/health") {
+    send(res, 200, { ok: true, service: "gamepilot-playwright-worker", node: process.version });
+    return;
+  }
+  if (!authorized(req)) {
+    send(res, token ? 401 : 503, { error: token ? "unauthorized" : "worker token is not configured" });
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/v1/sessions") {
+    try {
+      const body = await readJson(req) as { profile?: unknown };
+      if (body.profile !== "android" && body.profile !== "iphone") {
+        send(res, 400, { error: "profile must be android or iphone" });
+        return;
+      }
+      const session = await manager.create(body.profile as DeviceProfile);
+      send(res, 201, { session });
+    } catch (error) {
+      send(res, 503, { error: error instanceof Error ? error.message : "session creation failed" });
+    }
+    return;
+  }
+
+  const closeMatch = url.pathname.match(/^\/v1\/sessions\/([0-9a-f-]{36})\/close$/i);
+  if (req.method === "POST" && closeMatch) {
+    const result = await manager.close(closeMatch[1]!);
+    send(res, result.closed ? 200 : 404, result);
+    return;
+  }
+
+  send(res, 404, { error: "not found" });
+});
+
+server.listen(port, "127.0.0.1", () => {
+  process.stdout.write(`GamePilot Playwright worker listening on 127.0.0.1:${port}\n`);
+});
+
+async function shutdown(): Promise<void> {
+  server.close();
+  await manager.shutdown();
+}
+process.once("SIGINT", () => void shutdown().finally(() => process.exit(0)));
+process.once("SIGTERM", () => void shutdown().finally(() => process.exit(0)));
