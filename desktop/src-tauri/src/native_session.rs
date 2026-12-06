@@ -318,12 +318,13 @@ mod tests {
 
     #[test]
     fn serializes_v1_exchange_and_bootstrap_requests_with_closed_field_sets() {
+        let ticket = "A".repeat(32);
         let exchange = ExchangeRequest {
             protocol_version: 1,
             integration_id: "integration-123",
             origin: "https://app.example.com",
             state: "oauth-state-123",
-            ticket: "A".repeat(32).as_str(),
+            ticket: &ticket,
         };
         let exchange_json = serde_json::to_value(&exchange).unwrap();
         assert_eq!(exchange_json.as_object().unwrap().len(), 5);
@@ -333,9 +334,10 @@ mod tests {
         assert_eq!(exchange_json["state"], "oauth-state-123");
         assert_eq!(exchange_json["ticket"].as_str().unwrap().len(), 32);
 
+        let challenge = "B".repeat(32);
         let bootstrap = BootstrapRequest {
             protocol_version: 1,
-            challenge: "B".repeat(32).as_str(),
+            challenge: &challenge,
         };
         let bootstrap_json = serde_json::to_value(&bootstrap).unwrap();
         assert_eq!(bootstrap_json.as_object().unwrap().len(), 2);
