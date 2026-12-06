@@ -208,3 +208,11 @@ The closed v1 request/response contract is documented in `docs/GAMEPILOT-WEBSITE
 - `native_session::exchange_handoff_ticket` serializes the closed v1 request, invokes that strict transport, parses the closed `ExchangeResponse` schema (`deny_unknown_fields`), and validates protocol version, audience, exact origin, constant-time state match, challenge syntax, and the 120-second maximum expiry. It performs no retry and installs no cookies.
 - Unit coverage was added for strict response metadata (wrong status, missing/wrong content type, unsupported charset, and unexpected cookies).
 - Important boundary: this is a native callable Exchange implementation, not yet wired to a production handoff consumer. The native transaction still must be consumed by a coordinator that can continue through Bootstrap, platform cookie installation, and server-backed verification as one failure-cleaned flow. Do not emit `session_established` from the Exchange result.
+
+
+### Strict Session Bootstrap adapter (2026-12-06)
+
+- native_transport::post_json_bootstrap now accepts only HTTP 204, an empty response body, and 1–8 independent Set-Cookie fields. It uses the same DNS-pinned HTTPS-only transport with redirects and ambient proxy disabled; cookies remain separate header values and are never installed by the HTTP client.
+- native_session::bootstrap_session serializes the closed v1 { protocol_version, challenge } request, checks the challenge token shape, then validates every returned cookie against the expected website host using the existing host-only, Secure, HttpOnly, explicit Path, bounded Max-Age and SameSite Lax/Strict rules.
+- This helper returns validated cookie descriptions only. It does not mutate a WebView cookie store, does not retry the one-shot challenge, and is not connected to a production handoff coordinator. Platform cookie installation and clean same-origin server verification remain outstanding.
+- Added unit coverage for exact 204, empty body, and 1–8 cookie-count bounds. Full mock HTTPS tests and platform CI must still validate the actual wire behavior.
