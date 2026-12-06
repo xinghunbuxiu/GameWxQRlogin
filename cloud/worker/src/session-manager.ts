@@ -147,7 +147,9 @@ export class SessionManager {
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("invalid action");
     const action = input as Record<string, unknown>;
     const allowed = new Set(["click", "fill", "type", "scroll", "wait", "select"]);
+    type BrowserActionType = "click" | "fill" | "type" | "scroll" | "wait" | "select";
     if (typeof action.type !== "string" || !allowed.has(action.type)) throw new Error("unsupported action");
+    const actionType = action.type as BrowserActionType;
     if (typeof action.selector !== "string" || action.selector.length < 1 ||
         action.selector.length > MAX_SELECTOR_LENGTH || action.selector.startsWith("//") ||
         /^(xpath|text|role|label|placeholder|has-text)=/i.test(action.selector)) {
@@ -158,7 +160,7 @@ export class SessionManager {
     }
     const timeout = typeof action.timeoutMs === "number" && Number.isInteger(action.timeoutMs)
       ? Math.min(Math.max(action.timeoutMs, 250), ACTION_TIMEOUT_MS) : ACTION_TIMEOUT_MS;
-    const valueRequired = action.type === "fill" || action.type === "type" || action.type === "select";
+    const valueRequired = actionType === "fill" || actionType === "type" || actionType === "select";
     if (valueRequired && (typeof action.value !== "string" || action.value.length > MAX_INPUT_LENGTH)) {
       throw new Error("action value must be a string of at most 2048 characters");
     }
@@ -170,7 +172,7 @@ export class SessionManager {
       const locator = session.page.locator(`css=${action.selector}`);
       if (await locator.count() !== 1) throw new Error("selector must match exactly one element");
       await locator.waitFor({ state: "visible", timeout });
-      switch (action.type) {
+      switch (actionType) {
         case "click": await locator.click({ timeout }); break;
         case "fill": await locator.fill(action.value as string, { timeout }); break;
         case "type": await locator.pressSequentially(action.value as string, { timeout }); break;
@@ -187,7 +189,7 @@ export class SessionManager {
       sequence: ++session.sequence,
       occurredAt: new Date().toISOString(),
       type: "action",
-      action: action.type as TimelineEvent["action"],
+      action: actionType,
       url: safeUrlLabel(session.page.url()),
       outcome,
       durationMs: Date.now() - started,
