@@ -753,13 +753,13 @@ fn browser_window_builder<'a>(
             tauri::webview::DownloadEvent::Requested { url, destination } => {
                 let Some(directory) = download_dir.as_ref() else {
                     let _ = webview.emit("gamepilot://browser-download", serde_json::json!({
-                        "label": download_label.clone(), "url": url.as_str(), "success": false, "message": "系统下载目录不可用"
+                        "label": download_label.clone(), "url": sanitize_browser_event_url(&url), "success": false, "message": "系统下载目录不可用"
                     }));
                     return false;
                 };
                 if let Err(error) = std::fs::create_dir_all(directory) {
                     let _ = webview.emit("gamepilot://browser-download", serde_json::json!({
-                        "label": download_label.clone(), "url": url.as_str(), "success": false,
+                        "label": download_label.clone(), "url": sanitize_browser_event_url(&url), "success": false,
                         "message": format!("无法创建下载目录：{error}")
                     }));
                     return false;
@@ -770,14 +770,14 @@ fn browser_window_builder<'a>(
                 let sequence = NEXT_BROWSER_POPUP_ID.fetch_add(1, Ordering::Relaxed);
                 *destination = directory.join(format!("{nonce}-{sequence}-{filename}"));
                 let _ = webview.emit("gamepilot://browser-download", serde_json::json!({
-                    "label": download_label.clone(), "url": url.as_str(), "success": true, "message": "下载已开始，保存到系统下载目录"
+                    "label": download_label.clone(), "url": sanitize_browser_event_url(&url), "success": true, "message": "下载已开始，保存到系统下载目录"
                 }));
                 true
             }
             tauri::webview::DownloadEvent::Finished { url, path, success } => {
                 let _ = webview.emit("gamepilot://browser-download", serde_json::json!({
                     "label": download_label.clone(),
-                    "url": url.as_str(),
+                    "url": sanitize_browser_event_url(&url),
                     "success": success,
                     "path": path.map(|value| value.display().to_string()),
                     "message": if success { "下载完成" } else { "下载失败" }
