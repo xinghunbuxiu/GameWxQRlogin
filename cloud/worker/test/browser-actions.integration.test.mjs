@@ -11,6 +11,7 @@ const html = `<!doctype html>
     <label>Code <input id="code" type="text"></label>
     <label>Choice <select id="choice"><option value="one">One</option><option value="two">Two</option></select></label>
     <button id="continue" type="button">Continue</button>
+    <button id="open-popup" type="button" onclick="window.open(&quot;/popup&quot;,&quot;_blank&quot;)">Open popup</button>
     <p id="result" role="status">Not started</p>
     <div style="height:1600px"></div>
     <div id="below">Below the fold</div>
@@ -81,6 +82,45 @@ test("real browser navigation, structured actions and JPEG screenshot work end-t
     assert.ok(screenshot.length > 4);
     assert.equal(screenshot[0], 0xff);
     assert.equal(screenshot[1], 0xd8);
+  } finally {
+    if (session) await manager.close(session.sessionId);
+    await manager.shutdown();
+  }
+});
+
+
+test("popup pages are registered, switchable and capped per session", { timeout: 120_000 }, async () => {
+  const testOnlyValidator = async input => ({ ok: true, url: new URL(input) });
+  const manager = new SessionManager(testOnlyValidator);
+  let session;
+  try {
+    session = await manager.create("android");
+    const first = await manager.listTabs(session.sessionId);
+    assert.equal(first.length, 1);
+    const firstId = first[0].tabId;
+    const navigation = await manager.navigate(session.sessionId, fixtureUrl);
+    assert.equal(navigation.outcome, "success");
+    const popupAction = await manager.executeAction(session.sessionId, { type: "click", selector: "#open-popup" });
+    assert.equal(popupAction.outcome, "success");
+    let tabs = [];
+    for (let i = 0; i < 30; i++) {
+      tabs = await manager.listTabs(session.sessionId);
+      if (tabs.length === 2) break;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.equal(tabs.length, 2, "window.open popup should be registered");
+    const popup = tabs.find(tab => tab.tabId !== firstId);
+    assert.ok(popup);
+    assert.equal(popup.active, true);
+    await manager.activateTab(session.sessionId, firstId);
+    tabs = await manager.listTabs(session.sessionId);
+    assert.equal(tabs.find(tab => tab.tabId === firstId).active, true);
+    await manager.closeTab(session.sessionId, popup.tabId);
+    assert.equal((await manager.listTabs(session.sessionId)).length, 1);
+    for (let i = 0; i < 4; i++) await manager.createTab(session.sessionId);
+    assert.equal((await manager.listTabs(session.sessionId)).length, 5);
+    await assert.rejects(() => manager.createTab(session.sessionId), /tab capacity reached/);
+    await assert.rejects(() => manager.closeTab(session.sessionId, firstId), /cannot close the last tab/);
   } finally {
     if (session) await manager.close(session.sessionId);
     await manager.shutdown();
