@@ -1,0 +1,308 @@
+use serde::Deserialize;
+use std::collections::HashSet;
+
+pub const MAX_EXCHANGE_RESPONSE_BYTES: usize = 16 * 1024;
+pub const MAX_BOOTSTRAP_RESPONSE_BYTES: usize = 8 * 1024;
+pub const MAX_SET_COOKIE_HEADERS: usize = 8;
+pub const MAX_SET_COOKIE_HEADER_BYTES: usize = 4096;
+pub const MAX_CHALLENGE_TTL_SECONDS: u64 = 120;
+pub const MAX_SESSION_COOKIE_AGE_SECONDS: u64 = 30 * 24 * 60 * 60;
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExchangeResponse {
+    pub protocol_version: u8,
+    pub audience: String,
+    pub origin: String,
+    pub state: String,
+    pub expires_at: u64,
+    pub challenge: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidatedSessionCookie {
+    pub name: String,
+    pub value: String,
+    pub path: String,
+    pub max_age_seconds: u64,
+    pub same_site: SameSite,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SameSite {
+    Lax,
+    Strict,
+}
+
+fn constant_time_eq(left: &str, right: &str) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    left.as_bytes()
+        .iter()
+        .zip(right.as_bytes())
+        .fold(0_u8, |difference, (a, b)| difference | (*a ^ *b)) == 0
+}
+
+fn is_base64url_token(value: &str, min: usize, max: usize) -> bool {
+    (min..=max).contains(&value.len())
+        && value.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'
+        })
+}
+
+pub fn validate_exchange_response(
+    response: ExchangeResponse,
+    integration_id: &str,
+    expected_origin: &str,
+    expected_state: &str,
+    now_unix_seconds: u64,
+) -> Result<String, String> {
+    if response.protocol_version != 1
+        || response.audience != integration_id
+        || response.origin != expected_origin
+        || !constant_time_eq(&response.state, expected_state)
+    {
+        return Err("网站授权兑换响应与当前事务不匹配。".to_string());
+    }
+
+    if response.expires_at <= now_unix_seconds
+        || response.expires_at > now_unix_seconds.saturating_add(MAX_CHALLENGE_TTL_SECONDS)
+    {
+        return Err("网站 Bootstrap challenge 已过期或有效期超限。".to_string());
+    }
+
+    if !is_base64url_token(&response.challenge, 32, 512) {
+        return Err("网站 Bootstrap challenge 格式无效。".to_string());
+    }
+
+    Ok(response.challenge)
+}
+
+fn is_cookie_name_char(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric()
+        || matches!(
+            byte,
+            b'!' | b'#' | b'$' | b'%' | b'&' | b'\'' | b'*' | b'+' | b'-'
+                | b'.' | b'^' | b'_' | b'`' | b'|' | b'~'
+        )
+}
+
+fn is_cookie_value_char(byte: u8) -> bool {
+    byte == b'!'
+        || (b'#'..=b'+').contains(&byte)
+        || (b'-'..=b':').contains(&byte)
+        || (b'<'..=b'[').contains(&byte)
+        || (b']'..=b'~').contains(&byte)
+}
+
+pub fn validate_set_cookie_headers(
+    headers: &[String],
+    expected_host: &str,
+) -> Result<Vec<ValidatedSessionCookie>, String> {
+    if headers.is_empty() || headers.len() > MAX_SET_COOKIE_HEADERS {
+        return Err("网站会话 Cookie 数量无效。".to_string());
+    }
+
+    let mut cookies = Vec::with_capacity(headers.len());
+    let mut names = HashSet::new();
+
+    for header in headers {
+        if header.is_empty()
+            || header.len() > MAX_SET_COOKIE_HEADER_BYTES
+            || header.bytes().any(|byte| byte.is_ascii_control() && byte != b'\t')
+        {
+            return Err("网站会话 Cookie 响应头无效。".to_string());
+        }
+
+        let mut parts = header.split(';');
+        let pair = parts.next().unwrap_or("").trim();
+        let (name, value) = pair
+            .split_once('=')
+            .ok_or_else(|| "网站会话 Cookie 缺少名称或值。".to_string())?;
+        if name.is_empty()
+            || !name.bytes().all(is_cookie_name_char)
+            || value.is_empty()
+            || !value.bytes().all(is_cookie_value_char)
+            || !names.insert(name.to_ascii_lowercase())
+        {
+            return Err("网站会话 Cookie 名称、值或重复项无效。".to_string());
+        }
+
+        let mut secure = false;
+        let mut http_only = false;
+        let mut path: Option<String> = None;
+        let mut max_age: Option<u64> = None;
+        let mut same_site: Option<SameSite> = None;
+        let mut seen_attributes = HashSet::new();
+
+        for raw_attribute in parts {
+            let attribute = raw_attribute.trim();
+            if attribute.is_empty() {
+                return Err("网站会话 Cookie 包含空属性。".to_string());
+            }
+            let (key, attribute_value) = match attribute.split_once('=') {
+                Some((key, value)) => (key.trim().to_ascii_lowercase(), Some(value.trim())),
+                None => (attribute.to_ascii_lowercase(), None),
+            };
+            if !seen_attributes.insert(key.clone()) {
+                return Err("网站会话 Cookie 包含重复属性。".to_string());
+            }
+
+            match key.as_str() {
+                "secure" if attribute_value.is_none() => secure = true,
+                "httponly" if attribute_value.is_none() => http_only = true,
+                "path" => {
+                    let value = attribute_value.ok_or_else(|| "Cookie Path 缺失。".to_string())?;
+                    if !value.starts_with('/') || value.bytes().any(|byte| byte.is_ascii_control() || byte == b';') {
+                        return Err("Cookie Path 无效。".to_string());
+                    }
+                    path = Some(value.to_string());
+                }
+                "max-age" => {
+                    let value = attribute_value.ok_or_else(|| "Cookie Max-Age 缺失。".to_string())?;
+                    let seconds = value.parse::<u64>().map_err(|_| "Cookie Max-Age 无效。".to_string())?;
+                    if seconds == 0 || seconds > MAX_SESSION_COOKIE_AGE_SECONDS {
+                        return Err("Cookie Max-Age 超出允许范围。".to_string());
+                    }
+                    max_age = Some(seconds);
+                }
+                "samesite" => {
+                    same_site = Some(match attribute_value.unwrap_or("").to_ascii_lowercase().as_str() {
+                        "lax" => SameSite::Lax,
+                        "strict" => SameSite::Strict,
+                        _ => return Err("Cookie SameSite 只允许 Lax 或 Strict。".to_string()),
+                    });
+                }
+                // Domain is deliberately forbidden: the website must issue a host-only cookie.
+                // Expires is rejected; this protocol requires a bounded Max-Age.
+                // Partitioned, Priority and unknown extensions fail closed.
+                _ => return Err("网站会话 Cookie 包含不支持的属性。".to_string()),
+            }
+        }
+
+        if !secure || !http_only {
+            return Err("网站会话 Cookie 必须同时设置 Secure 和 HttpOnly。".to_string());
+        }
+        let path = path.ok_or_else(|| "网站会话 Cookie 必须显式设置 Path。".to_string())?;
+        let max_age_seconds = max_age.ok_or_else(|| "网站会话 Cookie 必须显式设置 Max-Age。".to_string())?;
+        let same_site = same_site.ok_or_else(|| "网站会话 Cookie 必须显式设置 SameSite。".to_string())?;
+
+        if name.starts_with("__Host-") && path != "/" {
+            return Err("__Host- Cookie 必须使用 Path=/。".to_string());
+        }
+        if name.starts_with("__Secure-") && !secure {
+            return Err("__Secure- Cookie 必须设置 Secure。".to_string());
+        }
+
+        // The host argument is deliberately part of the API contract so callers cannot
+        // accidentally validate cookies without first binding the response to its origin.
+        if expected_host.is_empty() || expected_host.contains('/') || expected_host.contains(':') {
+            return Err("网站会话 Cookie 的目标 Host 无效。".to_string());
+        }
+
+        cookies.push(ValidatedSessionCookie {
+            name: name.to_string(),
+            value: value.to_string(),
+            path,
+            max_age_seconds,
+            same_site,
+        });
+    }
+
+    Ok(cookies)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn exchange_response() -> ExchangeResponse {
+        ExchangeResponse {
+            protocol_version: 1,
+            audience: "integration-123".to_string(),
+            origin: "https://app.example.com".to_string(),
+            state: "oauth-state-123".to_string(),
+            expires_at: 1_700_000_060,
+            challenge: "A".repeat(48),
+        }
+    }
+
+    #[test]
+    fn accepts_exchange_response_bound_to_integration_origin_state_and_short_expiry() {
+        let challenge = validate_exchange_response(
+            exchange_response(),
+            "integration-123",
+            "https://app.example.com",
+            "oauth-state-123",
+            1_700_000_000,
+        ).unwrap();
+        assert_eq!(challenge.len(), 48);
+    }
+
+    #[test]
+    fn rejects_exchange_response_with_wrong_audience_origin_state_or_expiry() {
+        let mut response = exchange_response();
+        response.audience = "another-integration".to_string();
+        assert!(validate_exchange_response(response, "integration-123", "https://app.example.com", "oauth-state-123", 1_700_000_000).is_err());
+
+        let mut response = exchange_response();
+        response.origin = "https://evil.example.com".to_string();
+        assert!(validate_exchange_response(response, "integration-123", "https://app.example.com", "oauth-state-123", 1_700_000_000).is_err());
+
+        let mut response = exchange_response();
+        response.expires_at = 1_700_000_121;
+        assert!(validate_exchange_response(response, "integration-123", "https://app.example.com", "oauth-state-123", 1_700_000_000).is_err());
+    }
+
+    #[test]
+    fn accepts_host_only_secure_http_only_cookie_with_bounded_lifetime() {
+        let headers = vec![
+            "GPSESSION=opaque_cookie_value; Path=/; Max-Age=3600; Secure; HttpOnly; SameSite=Lax".to_string()
+        ];
+        let cookies = validate_set_cookie_headers(&headers, "app.example.com").unwrap();
+        assert_eq!(cookies.len(), 1);
+        assert_eq!(cookies[0].name, "GPSESSION");
+        assert_eq!(cookies[0].max_age_seconds, 3600);
+        assert_eq!(cookies[0].same_site, SameSite::Lax);
+    }
+
+    #[test]
+    fn rejects_domain_cookie_missing_flags_and_unsafe_attributes() {
+        for header in [
+            "GPSESSION=x; Domain=example.com; Path=/; Max-Age=60; Secure; HttpOnly; SameSite=Lax",
+            "GPSESSION=x; Path=/; Max-Age=60; HttpOnly; SameSite=Lax",
+            "GPSESSION=x; Path=/; Max-Age=60; Secure; HttpOnly; SameSite=None",
+            "GPSESSION=x; Path=/; Max-Age=60; Secure; HttpOnly; SameSite=Lax; Partitioned",
+            "GPSESSION=x; Path=/; Max-Age=99999999; Secure; HttpOnly; SameSite=Lax",
+            "GPSESSION=x; Path=/; Max-Age=60; Secure; HttpOnly; SameSite=Lax; Unknown=1",
+        ] {
+            assert!(validate_set_cookie_headers(&[header.to_string()], "app.example.com").is_err(), "{header}");
+        }
+    }
+
+    #[test]
+    fn rejects_duplicate_cookie_names_and_attributes() {
+        let duplicate_names = vec![
+            "GPSESSION=one; Path=/; Max-Age=60; Secure; HttpOnly; SameSite=Lax".to_string(),
+            "gpsession=two; Path=/; Max-Age=60; Secure; HttpOnly; SameSite=Lax".to_string(),
+        ];
+        assert!(validate_set_cookie_headers(&duplicate_names, "app.example.com").is_err());
+
+        let duplicate_attributes = vec![
+            "GPSESSION=x; Path=/; Path=/admin; Max-Age=60; Secure; HttpOnly; SameSite=Lax".to_string()
+        ];
+        assert!(validate_set_cookie_headers(&duplicate_attributes, "app.example.com").is_err());
+    }
+
+    #[test]
+    fn enforces_host_prefix_path_and_cookie_header_count() {
+        let host_cookie = vec![
+            "__Host-GPSESSION=x; Path=/admin; Max-Age=60; Secure; HttpOnly; SameSite=Strict".to_string()
+        ];
+        assert!(validate_set_cookie_headers(&host_cookie, "app.example.com").is_err());
+
+        let too_many = vec!["x=y; Path=/; Max-Age=60; Secure; HttpOnly; SameSite=Lax".to_string(); MAX_SET_COOKIE_HEADERS + 1];
+        assert!(validate_set_cookie_headers(&too_many, "app.example.com").is_err());
+    }
+}
