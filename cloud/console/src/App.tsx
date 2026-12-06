@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, CircleHelp, Clock3, Globe2, Monitor, Smartphone, TabletSmartphone, ShieldCheck, Play, RotateCw, X } from "lucide-react";
 
-type Profile = "android" | "iphone";
+type Profile = "android" | "iphone";\ntype ActionType = "click" | "fill" | "type" | "scroll" | "wait" | "select";
 type EventItem = { sequence?: number; occurredAt?: string; type?: string; action?: string; outcome?: string; url?: string; durationMs?: number };
 const API = "/api/gamepilot";
 async function request(path: string, init?: RequestInit) {
@@ -21,7 +21,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("控制台界面已就绪，等待连接安全网关。");
   const [currentUrl, setCurrentUrl] = useState("");
-  const [screenshotTick, setScreenshotTick] = useState(0);
+  const [screenshotTick, setScreenshotTick] = useState(0);\n  const [actionType, setActionType] = useState<ActionType>("click");\n  const [selector, setSelector] = useState("");\n  const [actionValue, setActionValue] = useState("");
   useEffect(() => { if (!sessionId) { setScreenshotTick(0); return; } setScreenshotTick(Date.now()); const timer = window.setInterval(() => setScreenshotTick(Date.now()), 1500); return () => window.clearInterval(timer); }, [sessionId]);
   useEffect(() => { fetch("/api/auth/me", { credentials: "same-origin" }).then(r => r.json()).then(async d => { setAuthenticated(!!d.authenticated); if (d.authenticated) { const r = await request("/sessions"); const first = r.sessions?.[0]; if (first) { setSessionId(first.sessionId); setProfile(first.profile); } } }).catch(() => setAuthenticated(false)); }, []);
   async function login(e: FormEvent) { e.preventDefault(); await run(async () => { await request("/auth/login", { method: "POST", body: JSON.stringify({ password }) }); setPassword(""); setAuthenticated(true); setNotice("登录成功"); }); }
@@ -29,7 +29,7 @@ export default function App() {
   async function run(task: () => Promise<void>) { setBusy(true); setNotice(""); try { await task(); } catch (e) { setNotice(e instanceof Error ? e.message : "操作失败"); } finally { setBusy(false); } }
   async function createSession() { await run(async () => { const r = await request("/sessions", { method: "POST", body: JSON.stringify({ profile }) }); setSessionId(r.session?.sessionId || ""); setCurrentUrl(""); setEvents([]); setNotice("会话已创建"); }); }
   async function navigate() { if (!sessionId) return setNotice("请先创建会话"); await run(async () => { await request(`/sessions/${sessionId}`, { method: "POST", body: JSON.stringify({ url: address }) }); setCurrentUrl(address); await refreshEvents(); }); }
-  async function refreshEvents() { if (!sessionId) return; const r = await request(`/sessions/${sessionId}/events`); setEvents(r.events || []); }
+  async function refreshEvents() { if (!sessionId) return; const r = await request(`/sessions/${sessionId}/events`); setEvents(r.events || []); }\n  async function executeAction(e: FormEvent) { e.preventDefault(); if (!sessionId) return; await run(async () => { const needsValue = ["fill", "type", "select"].includes(actionType); await request(`/sessions/${sessionId}/actions`, { method: "POST", body: JSON.stringify({ type: actionType, selector, ...(needsValue ? { value: actionValue } : {}) }) }); await refreshEvents(); setNotice("操作已提交"); }); }
   async function closeSession() { if (!sessionId) return; await run(async () => { await request(`/sessions/${sessionId}/close`, { method: "POST" }); setSessionId(""); setCurrentUrl(""); setEvents([]); setNotice("会话已关闭"); }); }
   if (authenticated === null) return <main className="shell"><div className="auth-loading">正在验证登录状态…</div></main>;
   if (!authenticated) return <main className="shell auth-shell"><form className="login-card" onSubmit={login}><div className="brand-mark">G</div><div className="eyebrow">GAMEPILOT CLOUD</div><h1>登录控制台</h1><p>使用管理员凭据访问云端浏览器。</p><label>管理员密码<input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required /></label><button className="primary" disabled={busy || !password}>登录</button>{notice && <div className="auth-error">{notice}</div>}</form></main>;
@@ -42,6 +42,15 @@ export default function App() {
           <div className="viewport">{sessionId && screenshotTick ? <img className="live-screenshot" src={`/api/gamepilot/sessions/${sessionId}/screenshot?t=${screenshotTick}`} alt="云端浏览器当前页面截图" /> : <div className="empty-state"><div className="screen-icon"><Monitor size={30}/></div><h2>{sessionId ? "会话已就绪" : "准备启动云端浏览器"}</h2><p>{sessionId ? "打开网页后，云端画面会每 1.5 秒刷新一次。" : "选择左侧设备配置，然后创建一个隔离会话。"}</p>{currentUrl && <span className="current-url">{currentUrl}</span>}<span className="sim-label">{profile === "android" ? "ANDROID · PIXEL 7" : "IOS · IPHONE 13"}</span></div>}</div>
           <div className="browser-footer"><span><span className="status-dot"/> {sessionId ? "Worker session active" : "No active session"}</span><span>画面流：待接入</span></div>
         </div>
+        <form className="action-bar" onSubmit={executeAction}>
+          <div className="action-title"><b>页面操作</b><span>通过 CSS Selector 定位网页元素</span></div>
+          <select aria-label="操作类型" value={actionType} onChange={e => setActionType(e.target.value as ActionType)}>
+            <option value="click">点击 Click</option><option value="fill">填入 Fill</option><option value="type">逐字输入 Type</option><option value="scroll">滚动到元素 Scroll</option><option value="wait">等待元素 Wait</option><option value="select">下拉选择 Select</option>
+          </select>
+          <input value={selector} onChange={e => setSelector(e.target.value)} placeholder="CSS Selector，例如 button#continue" required maxLength={256}/>
+          {["fill", "type", "select"].includes(actionType) && <input value={actionValue} onChange={e => setActionValue(e.target.value)} placeholder="输入值" maxLength={2048} required/>}
+          <button className="primary" disabled={!sessionId || busy || !selector.trim()}>执行</button>
+        </form>
         {notice && <div className="notice"><CircleHelp size={16}/>{notice}</div>}
         <div className="bottom-grid"><section className="panel-card"><div className="card-head"><div><h3>操作记录</h3><p>当前会话的导航与动作事件</p></div><button className="text-button" disabled={!sessionId || busy} onClick={() => run(refreshEvents)}>刷新记录</button></div>{events.length ? <div className="event-list">{events.map((ev,i)=><div className="event" key={ev.sequence ?? i}><span className={ev.outcome === "success" ? "event-mark ok" : "event-mark"}>{ev.outcome === "success" ? "✓" : "!"}</span><div><b>{ev.action || ev.type || "event"}</b><small>{ev.url || "—"}</small></div><time>{ev.durationMs ?? 0} ms</time></div>)}</div> : <div className="quiet-empty">暂无事件记录</div>}</section><section className="panel-card"><div className="card-head"><div><h3>会话信息</h3><p>隔离环境与安全状态</p></div></div><div className="info-row"><span>运行配置</span><b>{profile === "android" ? "Android / Chromium" : "iPhone / WebKit"}</b></div><div className="info-row"><span>网络策略</span><b className="muted">HTTPS 限制 · SSRF 检查</b></div><div className="info-row"><span>会话存储</span><b>独立 BrowserContext</b></div><div className="info-row"><span>实时画面</span><b className="muted">尚未接入</b></div></section></div>
       </section>
