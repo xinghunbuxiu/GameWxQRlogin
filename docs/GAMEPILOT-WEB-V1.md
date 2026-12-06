@@ -208,3 +208,26 @@ External system-browser / WeChat authorization is supported only for a website t
 ### Current implementation gap
 
 The current receiver consumes the local pending state and discards the ticket. It does not perform native HTTPS redemption, native challenge POST, native cookie-store installation, or website session verification. The above is a contract and security gate, not a claim that those features exist. See `GAMEPILOT-NATIVE-SESSION-POST-ADAPTERS.md` for the platform API assessment and required acceptance tests. Before implementation, a concrete cooperating test website/backend must be added; otherwise there is no trustworthy endpoint to call.
+
+
+## Progress update — 2026-12-06
+
+### Website handoff implementation checklist
+
+| Task | Status | Evidence / remaining gate |
+| --- | --- | --- |
+| Native pending transaction and one-shot ticket capture | Implemented | Ticket remains in Rust process memory and is consumed once |
+| Closed Exchange request/response contract | Implemented | Strict schema, audience/origin/state/expiry/challenge validation |
+| Bounded native HTTPS Exchange transport | Implemented | HTTPS-only, DNS validation/pinning, no redirects/proxy/cookie jar, bounded body |
+| Strict bodyless Bootstrap transport | Implemented | Requires HTTP 204, empty body and 1–8 separate Set-Cookie headers |
+| Cookie attribute validation | Implemented | Host-only header form, Secure, HttpOnly, explicit Path, bounded Max-Age, SameSite Lax/Strict |
+| Bootstrap endpoint exact-Origin validation | Implemented | HTTPS scheme, exact scheme/host/effective port, no credentials/query/fragment, explicit path |
+| Preserve host-only metadata in validated model | Implemented | Exact host plus host_only=true retained in native memory |
+| Windows cookie installation | Blocked | Wry does not expose host-only flag; exact-host domain mapping still requires WebView2 runtime tests |
+| macOS cookie installation | Blocked | Apple docs describe exact-host behavior for a domain without leading dot; Wry currently passes empty domain; low-level mapping and runtime tests still required |
+| Per-site cookie profile installation | Not implemented | Must install only into transaction-bound originating WebView profile |
+| Clean same-origin server-side session verification | Not implemented | No cooperating test website/backend yet |
+| Production redemption coordinator | Not implemented | Do not connect ticket consumption to cookie installation before adapter acceptance |
+| session_established event | Not implemented | Must remain impossible before server-side verification |
+
+Current CI is running against the latest branch head. Do not treat queued or in-progress jobs as passing. PR #2 remains Draft and must not be merged.
