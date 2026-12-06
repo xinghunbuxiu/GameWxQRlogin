@@ -445,11 +445,9 @@ where
         pending.remove(&label);
         return Some((label, "expired"));
     }
-    // A handoff is accepted only after the registered website callback was
-    // observed and its state/code parameters were validated in this WebView.
-    if !candidate.callback_seen {
-        return None;
-    }
+    // The website may complete OAuth in the system browser or real WeChat client.
+    // The opaque, single-use website ticket is therefore authoritative; observing
+    // the callback in this WebView is useful but not a prerequisite.
     let current = pending.remove(&label)?;
 
     let Some(integration) = resolve_integration(&current.integration_origin) else {
@@ -1261,6 +1259,23 @@ mod tests {
         ).unwrap();
         assert_eq!(super::consume_gamepilot_oauth_handoff(&callback, resolve_test_integration), Some((label.to_string(), "handoff_received")));
         assert_eq!(super::consume_gamepilot_oauth_handoff(&callback, resolve_test_integration), None);
+    }
+
+    #[test]
+    fn accepts_handoff_when_authorization_callback_runs_in_external_client() {
+        let label = super::browser_window_label(&super::browser_profile_id("https://app.example.test"));
+        let authorization = url::Url::parse(
+            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=external-client-state"
+        ).unwrap();
+        assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
+
+        let handoff = url::Url::parse(
+            "gamepilot://oauth/return?state=external-client-state&handoff=0123456789abcdef0123456789abcdef"
+        ).unwrap();
+        assert_eq!(
+            super::consume_gamepilot_oauth_handoff(&handoff, resolve_test_integration),
+            Some((label, "handoff_received"))
+        );
     }
 
     #[test]
