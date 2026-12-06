@@ -217,6 +217,23 @@ fn write_registry(path: &PathBuf, records: &[SiteIntegration]) -> Result<(), Str
     Ok(())
 }
 
+/// Resolve a configured integration from its normalized HTTPS origin.
+/// Callers must still pin the returned ID and version in their pending transaction
+/// and re-resolve it immediately before consuming that transaction.
+pub fn find_site_integration_by_origin(
+    app: &AppHandle,
+    origin: &str,
+) -> Result<Option<SiteIntegration>, String> {
+    let parsed = parse_https_url(origin, "网站 Origin")?;
+    if parsed.path() != "/" || parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err("网站 Origin 格式无效。".to_string());
+    }
+    let normalized_origin = parsed.origin().ascii_serialization();
+    let _guard = registry_guard()?;
+    let records = read_registry(&registry_path(app)?)?;
+    Ok(records.into_iter().find(|record| record.origin == normalized_origin))
+}
+
 #[tauri::command]
 pub fn list_site_integrations(app: AppHandle) -> Result<Vec<SiteIntegration>, String> {
     let _guard = registry_guard()?;
