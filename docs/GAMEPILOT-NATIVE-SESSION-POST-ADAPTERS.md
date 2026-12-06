@@ -68,15 +68,14 @@ Relevant API references:
 
 ## Native integration configuration trust boundary
 
-The current integration registry is stored in frontend localStorage and is only a UI prototype. It is not an authority for native network requests.
+The approved integration registry is now stored by Rust in the Tauri application config directory. React no longer uses localStorage as the source of truth.
 
 Before enabling ticket redemption:
-- Move the approved integration record into Rust-owned storage, or have Rust validate and persist it through a dedicated registration command.
 - Native redemption accepts only an integration ID and transaction ID; it must resolve the origin, exchange endpoint and bootstrap endpoint from the Rust-owned record.
 - Never accept an arbitrary endpoint, origin, redirect URL, cookie domain or WebView label from React or from the deep-link callback.
-- Revalidate HTTPS, normalized origin, endpoint path, public DNS/IP policy and origin binding in Rust immediately before each request.
-- Bind the transaction to the native WebView handle/profile and immutable integration record version.
-- Any integration edit invalidates pending transactions created against the previous version.
+- Revalidate HTTPS, normalized origin, endpoint path, public DNS/IP policy and origin binding in Rust immediately before each request. The current hostname syntax checks are not a complete DNS/IP or SSRF defense.
+- Bind the transaction to the native WebView handle/profile and the integration record's monotonically increasing version.
+- Any integration edit increments the version and invalidates pending transactions created against the previous version.
 
 ## Cookie scope and profile isolation rules
 
@@ -104,7 +103,7 @@ Before enabling ticket redemption:
 
 ## Current implementation status
 
-The current GamePilot desktop integration registry only stores local endpoint configuration. The deep-link receiver validates and discards the opaque ticket. Native HTTPS ticket redemption, native challenge POST, native cookie-store installation, server-backed session verification and actual website session establishment are not implemented. This document records the preferred architecture and a security gate; it is not a feature-completion claim.
+The GamePilot desktop integration registry stores endpoint configuration in Rust-owned application config storage, with native validation and per-record versions. The deep-link receiver still validates and discards the opaque ticket. Native HTTPS ticket redemption, native challenge POST, native cookie-store installation, server-backed session verification and actual website session establishment are not implemented. This document records the preferred architecture and a security gate; it is not a feature-completion claim.
 
 ## Rust-owned site integration registry (implemented baseline)
 
@@ -114,6 +113,7 @@ The desktop prototype no longer treats React localStorage as the source of truth
 - Storage: the Tauri application config directory, in `site-integrations.json`.
 - The frontend passes only the fields being registered and receives the resulting public configuration records. It does not supply a WebView label, cookie domain, redirect target, or arbitrary runtime transaction identifier.
 - Rust re-parses and normalizes every record when loading it, and re-validates every save. Corrupt, oversized, malformed, or over-limit registries fail closed rather than being silently overwritten.
+- Each record has a monotonically increasing `version`; editing the endpoints increments it. Pending transactions must capture this version and reject redemption if the current record version differs.
 - Current validation requires HTTPS, no URL credentials/query/fragment, public-looking DNS hostnames (no IP literals or local/reserved suffixes), a non-root exchange path, and a same-origin non-root bootstrap path.
 - The registry is capped at 100 records and 256 KiB. Writes use a completed temporary file and replacement/rollback handling for Windows.
 
