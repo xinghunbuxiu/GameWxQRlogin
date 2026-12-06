@@ -104,11 +104,11 @@ Example response headers:
 
 ```http
 HTTP/1.1 204 No Content
-Set-Cookie: __Host-GPSESSION=opaque-value; Path=/; Max-Age=3600; Secure; HttpOnly; SameSite=Lax
+Set-Cookie: GPSESSION=opaque-value; Path=/; Max-Age=3600; Secure; HttpOnly; SameSite=Lax
 Set-Cookie: GPDEVICE=opaque-device-value; Path=/; Max-Age=3600; Secure; HttpOnly; SameSite=Strict
 ```
 
-The values above are illustrative only. The website must use its actual session cookie policy. If the site's session requires a Domain cookie, SameSite=None, partitioning, or another unsupported attribute, this v1 contract is incompatible; do not weaken native validation to make it work.
+The values above are illustrative only. The website must use its actual session cookie policy. The current macOS adapter prototype maps a host-only cookie to an explicit exact-host Domain value because of the available Tauri API; it therefore rejects the `__Host-` cookie-name prefix, whose browser invariant requires the Domain attribute to be absent. Do not issue a `__Host-` session cookie to this prototype. This limitation must be revisited if a lower-level WKHTTPCookieStore mapping becomes available. If the site's session requires a Domain cookie, SameSite=None, partitioning, or another unsupported attribute, this v1 contract is incompatible; do not weaken native validation to make it work.
 
 ## 3. Completion verification
 
