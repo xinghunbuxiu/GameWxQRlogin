@@ -155,7 +155,7 @@ const server = createServer(async (req, res) => {
     return json(res, 200, { sessions });
   }
 
-  const screenshotMatch = url.pathname.match(/^\\/api\\/gamepilot\\/sessions\\/([0-9a-f-]{36})\\/screenshot$/i);
+  const screenshotMatch = url.pathname.match(/^\/api\/gamepilot\/sessions\/([0-9a-f-]{36})\/screenshot$/i);
   if (req.method === "GET" && screenshotMatch) {
     const id = screenshotMatch[1];
     const ownership = ownedSessions.get(id);
