@@ -286,3 +286,12 @@ A platform-gated prototype now exists in `desktop/src-tauri/src/native_cookie_ma
 - Unit tests cover exact-host mapping, host mismatch, host-only flag and required cookie attributes.
 
 This is an **unwired prototype**, not a production adapter: no production command or OAuth coordinator calls it; no `session_established` event can be emitted from it. The current tests validate Rust-side mapping only. Required macOS runtime tests remain outstanding: verify the actual WKHTTPCookieStore sends the cookie to the exact host but not sibling/parent hosts, confirm HttpOnly/Secure/SameSite/Path/Max-Age on real HTTP requests, verify separate `profile_identifier` stores remain isolated, and exercise rollback after a partial installation failure. Do not enable the production flow until those tests pass on supported macOS versions.
+
+
+### Native-only popup and external-navigation URL handling (2026-12-06)
+
+- Popup targets and external-scheme navigation targets are now retained in a bounded native-memory request map. The frontend receives only a redacted URL preview and a short-lived request handle.
+- The handle is one-shot, expires after 60 seconds, is bound to the originating WebView label and registered origin, and the pending map is capped at 64 requests after expiry pruning.
+- The native command consumes the handle before opening a popup in the source site's profile or handing an allowlisted external URL to the OS opener. The raw target URL is not passed through React or Tauri event payloads.
+- Browser download event URLs are also passed through the credential-query redactor before being emitted to the frontend.
+- Unit tests cover one-shot consumption, wrong-source rejection and expiry. These tests do not replace WebView runtime tests.
