@@ -143,6 +143,40 @@ export class SessionManager {
     return event;
   }
 
+  async traverseHistory(sessionId: string, direction: "back" | "forward"): Promise<TimelineEvent> {
+    const session = this.sessions.get(sessionId);
+    if (!session) throw new Error("session not found");
+    const started = Date.now();
+    let outcome: TimelineEvent["outcome"] = "success";
+    let errorMessage: string | undefined;
+    let screenshotAvailable = false;
+    try {
+      const response = direction === "back"
+        ? await session.page.goBack({ waitUntil: "domcontentloaded", timeout: NAVIGATION_TIMEOUT_MS })
+        : await session.page.goForward({ waitUntil: "domcontentloaded", timeout: NAVIGATION_TIMEOUT_MS });
+      if (!response) throw new Error("history entry unavailable");
+      const screenshotPath = resolve(session.artifactDirectory, `step-${session.sequence + 1}.png`);
+      await session.page.screenshot({ path: screenshotPath, fullPage: false, animations: "disabled" });
+      screenshotAvailable = true;
+    } catch {
+      outcome = "failed";
+      errorMessage = "browser history navigation failed or no history entry";
+    }
+    const event: TimelineEvent = {
+      sequence: ++session.sequence,
+      occurredAt: new Date().toISOString(),
+      type: "navigation",
+      url: safeUrlLabel(session.page.url()),
+      outcome,
+      durationMs: Date.now() - started,
+      screenshotAvailable,
+      ...(errorMessage ? { error: errorMessage } : {})
+    };
+    session.events.push(event);
+    if (session.events.length > MAX_TIMELINE_EVENTS) session.events.shift();
+    return event;
+  }
+
   async executeAction(sessionId: string, input: unknown): Promise<TimelineEvent> {
     const session = this.sessions.get(sessionId);
     if (!session) throw new Error("session not found");
