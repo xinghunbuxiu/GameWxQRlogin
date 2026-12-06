@@ -31,7 +31,7 @@ type ActiveSession = SessionSummary & {
   page: Page;
   pages: Map<string, Page>;
   pageIds: WeakMap<Page, string>;
-  activePageId: string;
+  activePageId: { value: string };
   artifactDirectory: string;
   events: TimelineEvent[];
   sequence: number;
@@ -102,7 +102,7 @@ export class SessionManager {
 
     const pages = new Map<string, Page>();
     const pageIds = new WeakMap<Page, string>();
-    let activePageId = "";
+    const activePageId = { value: "" };
     const registerPage = (newPage: Page) => {
       if (pageIds.has(newPage)) return;
       if (pages.size >= MAX_TABS_PER_SESSION) {
@@ -112,10 +112,10 @@ export class SessionManager {
       const tabId = randomUUID();
       pages.set(tabId, newPage);
       pageIds.set(newPage, tabId);
-      activePageId = tabId;
+      activePageId.value = tabId;
       newPage.on("close", () => {
         pages.delete(tabId);
-        if (activePageId === tabId) activePageId = [...pages.keys()].at(-1) ?? "";
+        if (activePageId.value === tabId) activePageId.value = [...pages.keys()].at(-1) ?? "";
       });
     };
     context.on("page", registerPage);
@@ -136,7 +136,7 @@ export class SessionManager {
     const checked = await this.urlValidator(input);
     if (!checked.ok) throw new Error(checked.reason);
 
-    const page = session.pages.get(session.activePageId);
+    const page = session.pages.get(session.activePageId.value);
     if (!page) throw new Error("active tab not found");
     const started = Date.now();
     let outcome: TimelineEvent["outcome"] = "success";
@@ -173,7 +173,7 @@ export class SessionManager {
   async traverseHistory(sessionId: string, direction: "back" | "forward"): Promise<TimelineEvent> {
     const session = this.sessions.get(sessionId);
     if (!session) throw new Error("session not found");
-    const page = session.pages.get(session.activePageId);
+    const page = session.pages.get(session.activePageId.value);
     if (!page) throw new Error("active tab not found");
     const started = Date.now();
     let outcome: TimelineEvent["outcome"] = "success";
@@ -209,7 +209,7 @@ export class SessionManager {
   async executeAction(sessionId: string, input: unknown): Promise<TimelineEvent> {
     const session = this.sessions.get(sessionId);
     if (!session) throw new Error("session not found");
-    const page = session.pages.get(session.activePageId);
+    const page = session.pages.get(session.activePageId.value);
     if (!page) throw new Error("active tab not found");
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("invalid action");
     const action = input as Record<string, unknown>;
@@ -306,7 +306,7 @@ export class SessionManager {
     for (const [tabId, page] of session.pages) {
       let title = "";
       try { title = await page.title(); } catch { /* page may be closing */ }
-      tabs.push({ tabId, url: safeUrlLabel(page.url()), title: title.slice(0, 160), active: tabId === session.activePageId });
+      tabs.push({ tabId, url: safeUrlLabel(page.url()), title: title.slice(0, 160), active: tabId === session.activePageId.value });
     }
     return tabs;
   }
@@ -318,7 +318,7 @@ export class SessionManager {
     const page = await session.context.newPage();
     const tabId = session.pageIds.get(page);
     if (!tabId) throw new Error("tab registration failed");
-    session.activePageId = tabId;
+    session.activePageId.value = tabId;
     return { tabId, url: "about:blank", title: "", active: true };
   }
 
@@ -326,7 +326,7 @@ export class SessionManager {
     const session = this.sessions.get(sessionId);
     if (!session) throw new Error("session not found");
     if (!session.pages.has(tabId)) throw new Error("tab not found");
-    session.activePageId = tabId;
+    session.activePageId.value = tabId;
     return this.listTabs(sessionId);
   }
 
@@ -343,7 +343,7 @@ export class SessionManager {
   async screenshot(sessionId: string): Promise<Buffer> {
     const session = this.sessions.get(sessionId);
     if (!session) throw new Error("session not found");
-    const page = session.pages.get(session.activePageId);
+    const page = session.pages.get(session.activePageId.value);
     if (!page) throw new Error("active tab not found");
     return page.screenshot({ type: "jpeg", quality: 65, fullPage: false, animations: "disabled" });
   }
