@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 jobs:
-  worker-typecheck:
+  worker-runtime-tests:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -29,4 +29,5 @@ jobs:
           cache: npm
           cache-dependency-path: cloud/worker/package.json
       - run: npm install --no-audit --no-fund
-      - run: npm run build
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm test
