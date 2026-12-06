@@ -440,9 +440,13 @@ mod tests {
         ];
         let cookies = validate_set_cookie_headers(&headers, "app.example.com").unwrap();
         assert_eq!(cookies.len(), 1);
+        assert_eq!(cookies[0].host, "app.example.com");
+        assert!(cookies[0].host_only);
         assert_eq!(cookies[0].name, "GPSESSION");
         assert_eq!(cookies[0].max_age_seconds, 3600);
         assert_eq!(cookies[0].same_site, SameSite::Lax);
+        assert!(validate_set_cookie_headers(&headers, "example.com").is_ok());
+        assert!(validate_set_cookie_headers(&headers, "sub.app.example.com").is_ok());
     }
 
     #[test]
