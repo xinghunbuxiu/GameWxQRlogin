@@ -60,6 +60,8 @@ export class SessionManager {
   private readonly sessions = new Map<string, ActiveSession>();
   private browserPromises = new Map<"chromium" | "webkit", Promise<Browser>>();
 
+  constructor(private readonly urlValidator: typeof validateExternalUrl = validateExternalUrl) {}
+
   async create(profile: DeviceProfile): Promise<SessionSummary> {
     if (this.sessions.size >= MAX_ACTIVE_SESSIONS) throw new Error("worker session capacity reached");
     const engine = profile === "android" ? "chromium" : "webkit";
@@ -79,7 +81,7 @@ export class SessionManager {
           await route.continue();
           return;
         }
-        const checked = await validateExternalUrl(requestUrl);
+        const checked = await this.urlValidator(requestUrl);
         if (!checked.ok) {
           await route.abort("blockedbyclient");
           return;
@@ -106,7 +108,7 @@ export class SessionManager {
   async navigate(sessionId: string, input: string): Promise<TimelineEvent> {
     const session = this.sessions.get(sessionId);
     if (!session) throw new Error("session not found");
-    const checked = await validateExternalUrl(input);
+    const checked = await this.urlValidator(input);
     if (!checked.ok) throw new Error(checked.reason);
 
     const started = Date.now();
