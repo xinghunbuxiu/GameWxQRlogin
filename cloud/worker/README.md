@@ -1,13 +1,13 @@
 # GamePilot Playwright Worker (prototype)
 
-This is Phase A/B scaffolding for the cloud-browser pivot.
+Phase A/B and an initial guarded-navigation spike.
 
 ## Requirements
 
 - Node.js 22+
-- Install the pinned package dependencies with `npm install`
-- Install browser binaries with `npx playwright install chromium webkit`
-- Set `GAMEPILOT_WORKER_TOKEN` to a long random secret before starting.
+- Install dependencies: `npm install`
+- Install browsers: `npx playwright install chromium webkit`
+- Set `GAMEPILOT_WORKER_TOKEN` to a long random secret.
 
 ## Run
 
@@ -17,20 +17,33 @@ npx playwright install chromium webkit
 GAMEPILOT_WORKER_TOKEN='replace-with-a-long-random-secret' npm run dev
 ```
 
-The worker binds to loopback only. It exposes:
+The worker binds to loopback only and exposes:
 
 - `GET /health` — process health and Node version.
-- `POST /v1/sessions` — authenticated JSON body `{"profile":"android"}` or `{"profile":"iphone"}`.
-- `POST /v1/sessions/{uuid}/close` — authenticated session teardown and Trace finalization.
+- `POST /v1/sessions` — create a session with `{"profile":"android"}` or `{"profile":"iphone"}`.
+- `POST /v1/sessions/{uuid}` — navigate using `{"url":"https://example.com/"}`.
+- `GET /v1/sessions/{uuid}/events` — retrieve the bounded in-memory action timeline.
+- `POST /v1/sessions/{uuid}/close` — close the session and finalize its Trace.
 
 Android uses Playwright Chromium with the Pixel 7 descriptor. iPhone uses Playwright WebKit with the iPhone 13 descriptor. These are emulated browser contexts, not real devices or a real WeChat runtime.
 
-## Deliberately not implemented yet
+## Navigation restrictions
 
-- Arbitrary URL navigation is disabled until the SSRF/egress policy is implemented and tested.
-- There is no public worker listener, WebSocket, live video stream, user-facing artifact download or notification adapter.
-- Trace files may contain page content and secrets. They are written to a private local artifact directory and must not be exposed until redaction and access control are implemented.
-- BrowserContext isolation is not a security boundary against hostile browser exploits. Run workers as an unprivileged user inside an appropriately restricted container/VM with network egress controls.
+- HTTPS only; URL credentials and non-standard ports are rejected.
+- Loopback, private, link-local, reserved and local hostnames are rejected.
+- DNS answers are checked and every HTTP(S) request/redirect/subresource is screened.
+- WebSockets are blocked in this prototype to prevent an unfiltered network path.
+- Downloads are disabled and service workers are blocked.
+- Navigation returns only a sanitized origin/path label; query strings and fragments are not copied into the timeline.
+- Each successful navigation stores a screenshot in the private session artifact directory.
+
+**Critical deployment requirement:** application DNS checks cannot completely prevent DNS rebinding/TOCTOU attacks. Before this worker is exposed to untrusted users or arbitrary public URLs, run it in a restricted container/VM behind an enforced outbound proxy/firewall that blocks private, loopback, link-local, metadata and reserved destinations at connection time. Also implement redirect/subresource egress enforcement at that network layer. Do not expose this prototype directly to the Internet.
+
+## Security and product limitations
+
+- Trace files and screenshots can contain page content or secrets. They remain private local artifacts and are not downloadable through the API.
+- There is no public worker listener, WebSocket control channel, live video stream, persistent database, multi-worker scheduler or notification adapter.
+- BrowserContext isolation is not a sandbox against browser exploits. Use an unprivileged OS account, container/VM isolation and resource limits.
 - The in-memory session registry is prototype-only and does not survive worker restarts.
-
-This worker is not production-ready.
+- Arbitrary client-side JavaScript, shell commands and Playwright source are not accepted.
+- This worker is not production-ready.
