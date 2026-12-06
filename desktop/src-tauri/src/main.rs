@@ -225,6 +225,12 @@ fn browser_profile_id(origin: &str) -> [u8; 16] {
 struct PendingBrowserOAuth {
     state: String,
     redirect_uri: url::Url,
+    integration_id: String,
+    integration_version: u64,
+    integration_origin: String,
+    exchange_endpoint: String,
+    session_bootstrap_endpoint: String,
+    profile_id: [u8; 16],
     created_at: Instant,
 }
 
@@ -271,12 +277,52 @@ fn redirect_target_matches(expected: &url::Url, actual: &url::Url) -> bool {
     })
 }
 
-/// Observes website-owned authorization-code navigation without exposing code/state
-/// to the React layer. The website still receives its own callback and exchanges code.
-fn inspect_browser_oauth_navigation(label: &str, target: &url::Url) -> Option<&'static str> {
+fn browser_label_matches_origin(label: &str, origin: &str) -> bool {
+    let profile_key = browser_window_label(&browser_profile_id(origin))
+        .trim_start_matches("gamepilot-web-")
+        .to_string();
+    if label == format!("gamepilot-web-{profile_key}") {
+        return true;
+    }
+    let popup_prefix = format!("gamepilot-popup-{profile_key}-");
+    label.strip_prefix(&popup_prefix)
+        .is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+fn pending_integration_matches(
+    pending: &PendingBrowserOAuth,
+    current: &integration_registry::SiteIntegration,
+) -> bool {
+    pending.integration_id == current.id
+        && pending.integration_version == current.version
+        && pending.integration_origin == current.origin
+        && pending.exchange_endpoint == current.exchange_endpoint
+        && pending.session_bootstrap_endpoint == current.session_bootstrap_endpoint
+        && pending.profile_id == browser_profile_id(&current.origin)
+}
+
+fn inspect_browser_oauth_navigation<F>(
+    label: &str,
+    target: &url::Url,
+    mut resolve_integration: F,
+) -> Option<&'static str>
+where
+    F: FnMut(&str) -> Option<integration_registry::SiteIntegration>,
+{
     let mut pending = pending_browser_oauth().lock().ok()?;
 
-    if let Some(current) = pending.get(label) {
+    if let Some(current) = pending.get(label).cloned() {
+        let Some(integration) = resolve_integration(&current.integration_origin) else {
+            pending.remove(label);
+            return Some("integration_changed");
+        };
+        if !pending_integration_matches(&current, &integration)
+            || !browser_label_matches_origin(label, &integration.origin)
+        {
+            pending.remove(label);
+            return Some("integration_changed");
+        }
+
         let expired = current.created_at.elapsed() > Duration::from_secs(600);
         if expired {
             let redirect_matches = redirect_target_matches(&current.redirect_uri, target);
@@ -319,9 +365,24 @@ fn inspect_browser_oauth_navigation(label: &str, target: &url::Url) -> Option<&'
         return None;
     }
 
+    let integration_origin = redirect_uri.origin().ascii_serialization();
+    let integration = resolve_integration(&integration_origin)?;
+    if integration.origin != integration_origin
+        || !browser_label_matches_origin(label, &integration.origin)
+    {
+        return None;
+    }
+
+    let profile_id = browser_profile_id(&integration.origin);
     pending.insert(label.to_string(), PendingBrowserOAuth {
         state,
         redirect_uri,
+        integration_id: integration.id,
+        integration_version: integration.version,
+        integration_origin: integration.origin,
+        exchange_endpoint: integration.exchange_endpoint,
+        session_bootstrap_endpoint: integration.session_bootstrap_endpoint,
+        profile_id,
         created_at: Instant::now(),
     });
     Some("authorization_started")
@@ -335,7 +396,13 @@ fn clear_browser_oauth(label: &str) {
 
 /// Accepts only a website-issued, opaque handoff ticket. OAuth codes and tokens
 /// are deliberately not accepted by the app-link endpoint.
-fn consume_gamepilot_oauth_handoff(target: &url::Url) -> Option<(String, &'static str)> {
+fn consume_gamepilot_oauth_handoff<F>(
+    target: &url::Url,
+    mut resolve_integration: F,
+) -> Option<(String, &'static str)>
+where
+    F: FnMut(&str) -> Option<integration_registry::SiteIntegration>,
+{
     if target.scheme() != "gamepilot"
         || target.host_str() != Some("oauth")
         || target.path() != "/return"
@@ -369,14 +436,25 @@ fn consume_gamepilot_oauth_handoff(target: &url::Url) -> Option<(String, &'stati
         return Some((label, "expired"));
     }
 
-    // The ticket is intentionally discarded here. A backend exchange endpoint
-    // must be defined before the ticket can establish a website session.
+    let Some(integration) = resolve_integration(&current.integration_origin) else {
+        return Some((label, "integration_changed"));
+    };
+    if !pending_integration_matches(&current, &integration)
+        || !browser_label_matches_origin(&label, &integration.origin)
+    {
+        return Some((label, "integration_changed"));
+    }
+
+    // Ticket redemption remains disabled until native transport and cookie-store
+    // adapters enforce the complete network and session security contract.
     Some((label, "handoff_received"))
 }
 
 fn handle_gamepilot_deep_link(app: &tauri::AppHandle, raw_url: &str) {
     let Ok(target) = url::Url::parse(raw_url) else { return; };
-    let Some((label, status)) = consume_gamepilot_oauth_handoff(&target) else { return; };
+    let Some((label, status)) = consume_gamepilot_oauth_handoff(&target, |origin| {
+        integration_registry::find_site_integration_by_origin(app, origin).ok().flatten()
+    }) else { return; };
 
     let _ = app.emit(
         "gamepilot://browser-oauth-result",
@@ -458,7 +536,9 @@ fn browser_window_builder<'a>(
             let event_label = label.to_string();
             move |target| {
                 if target.scheme() == "http" || target.scheme() == "https" {
-                    if let Some(status) = inspect_browser_oauth_navigation(&event_label, target) {
+                    if let Some(status) = inspect_browser_oauth_navigation(&event_label, target, |origin| {
+                        integration_registry::find_site_integration_by_origin(&event_app, origin).ok().flatten()
+                    }) {
                         if status != "authorization_started" {
                             let _ = event_app.emit(
                                 "gamepilot://browser-oauth-result",
@@ -993,6 +1073,22 @@ fn adb_disconnect(address: String) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    fn test_site_integration(origin: &str) -> super::integration_registry::SiteIntegration {
+        super::integration_registry::SiteIntegration {
+            id: "a".repeat(64),
+            origin: origin.to_string(),
+            exchange_endpoint: "https://api.example.net/gamepilot/exchange".to_string(),
+            session_bootstrap_endpoint: format!("{origin}/gamepilot/bootstrap"),
+            created_at: 1,
+            updated_at: 1,
+            version: 1,
+        }
+    }
+
+    fn resolve_test_integration(origin: &str) -> Option<super::integration_registry::SiteIntegration> {
+        Some(test_site_integration(origin))
+    }
+
     use super::{browser_profile_id, browser_window_label, inspect_browser_oauth_navigation, is_target_game_installed, parse_browser_url, parse_external_url, redirect_target_matches, safe_download_filename, single_query_value, validate_adb_endpoint, TARGET_GAME_PACKAGE};
 
     #[test]
@@ -1103,56 +1199,56 @@ mod tests {
     }
     #[test]
     fn captures_and_validates_website_owned_oauth_callback_without_exposing_code() {
-        let label = "oauth-test-valid-tab";
+        let label = super::browser_window_label(&super::browser_profile_id("https://app.example.test"));
         let authorization = url::Url::parse(
             "https://identity.example.test/authorize?client_id=client-a&response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback%3Ftenant%3D1&state=state-123"
         ).unwrap();
-        assert_eq!(inspect_browser_oauth_navigation(label, &authorization), Some("authorization_started"));
+        assert_eq!(inspect_browser_oauth_navigation(label, &authorization, resolve_test_integration), Some("authorization_started"));
 
         let callback = url::Url::parse(
             "https://app.example.test/callback?tenant=1&state=state-123&code=one-time-code"
         ).unwrap();
-        assert_eq!(inspect_browser_oauth_navigation(label, &callback), Some("validated"));
-        assert_eq!(inspect_browser_oauth_navigation(label, &callback), None);
+        assert_eq!(inspect_browser_oauth_navigation(label, &callback, resolve_test_integration), Some("validated"));
+        assert_eq!(inspect_browser_oauth_navigation(label, &callback, resolve_test_integration), None);
     }
 
     #[test]
     fn rejects_oauth_state_mismatch_and_consumes_the_attempt() {
-        let label = "oauth-test-state-tab";
+        let label = super::browser_window_label(&super::browser_profile_id("https://app.example.test"));
         let authorization = url::Url::parse(
             "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=expected-state"
         ).unwrap();
-        assert_eq!(inspect_browser_oauth_navigation(label, &authorization), Some("authorization_started"));
+        assert_eq!(inspect_browser_oauth_navigation(label, &authorization, resolve_test_integration), Some("authorization_started"));
 
         let callback = url::Url::parse(
             "https://app.example.test/callback?state=attacker-state&code=one-time-code"
         ).unwrap();
-        assert_eq!(inspect_browser_oauth_navigation(label, &callback), Some("state_mismatch"));
-        assert_eq!(inspect_browser_oauth_navigation(label, &callback), None);
+        assert_eq!(inspect_browser_oauth_navigation(label, &callback, resolve_test_integration), Some("state_mismatch"));
+        assert_eq!(inspect_browser_oauth_navigation(label, &callback, resolve_test_integration), None);
     }
 
     #[test]
     fn accepts_only_state_bound_opaque_deep_link_handoff() {
-        let label = "oauth-test-deep-link";
+        let label = super::browser_window_label(&super::browser_profile_id("https://app.example.test"));
         let authorization = url::Url::parse(
             "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=deep-link-state"
         ).unwrap();
-        assert_eq!(inspect_browser_oauth_navigation(label, &authorization), Some("authorization_started"));
+        assert_eq!(inspect_browser_oauth_navigation(label, &authorization, resolve_test_integration), Some("authorization_started"));
 
         let callback = url::Url::parse(
             "gamepilot://oauth/return?state=deep-link-state&handoff=0123456789abcdef0123456789abcdef"
         ).unwrap();
-        assert_eq!(super::consume_gamepilot_oauth_handoff(&callback), Some((label.to_string(), "handoff_received")));
-        assert_eq!(super::consume_gamepilot_oauth_handoff(&callback), None);
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&callback, resolve_test_integration), Some((label.to_string(), "handoff_received")));
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&callback, resolve_test_integration), None);
     }
 
     #[test]
     fn rejects_deep_link_authorization_codes_duplicate_parameters_and_wrong_targets() {
-        let label = "oauth-test-deep-link-reject";
+        let label = super::browser_window_label(&super::browser_profile_id("https://app.example.test"));
         let authorization = url::Url::parse(
             "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=deep-link-reject-state"
         ).unwrap();
-        assert_eq!(inspect_browser_oauth_navigation(label, &authorization), Some("authorization_started"));
+        assert_eq!(inspect_browser_oauth_navigation(label, &authorization, resolve_test_integration), Some("authorization_started"));
 
         let code_callback = url::Url::parse(
             "gamepilot://oauth/return?state=deep-link-reject-state&handoff=0123456789abcdef0123456789abcdef&code=must-not-accept"
@@ -1190,11 +1286,11 @@ mod tests {
         ).unwrap();
         assert_eq!(super::consume_gamepilot_oauth_handoff(&no_pending), None);
 
-        let label = "oauth-test-deep-link-unknown-query";
+        let label = super::browser_window_label(&super::browser_profile_id("https://app.example.test"));
         let authorization = url::Url::parse(
             "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=unknown-query-state"
         ).unwrap();
-        assert_eq!(inspect_browser_oauth_navigation(label, &authorization), Some("authorization_started"));
+        assert_eq!(inspect_browser_oauth_navigation(label, &authorization, resolve_test_integration), Some("authorization_started"));
 
         let unknown = url::Url::parse(
             "gamepilot://oauth/return?state=unknown-query-state&handoff=0123456789abcdef0123456789abcdef&extra=1"
@@ -1210,11 +1306,11 @@ mod tests {
 
     #[test]
     fn rejects_deep_link_empty_oversized_ticket_and_fragment() {
-        let label = "oauth-test-deep-link-ticket-bounds";
+        let label = super::browser_window_label(&super::browser_profile_id("https://app.example.test"));
         let authorization = url::Url::parse(
             "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=ticket-bounds-state"
         ).unwrap();
-        assert_eq!(inspect_browser_oauth_navigation(label, &authorization), Some("authorization_started"));
+        assert_eq!(inspect_browser_oauth_navigation(label, &authorization, resolve_test_integration), Some("authorization_started"));
 
         let empty_ticket = url::Url::parse(
             "gamepilot://oauth/return?state=ticket-bounds-state&handoff="
@@ -1236,12 +1332,18 @@ mod tests {
 
     #[test]
     fn expired_deep_link_attempt_is_consumed_and_reported() {
-        let label = "oauth-test-deep-link-expired";
+        let label = super::browser_window_label(&super::browser_profile_id("https://app.example.test"));
         {
             let mut pending = super::pending_browser_oauth().lock().unwrap();
             pending.insert(label.to_string(), super::PendingBrowserOAuth {
                 state: "expired-deep-link-state".to_string(),
                 redirect_uri: url::Url::parse("https://app.example.test/callback").unwrap(),
+                integration_id: "a".repeat(64),
+                integration_version: 1,
+                integration_origin: "https://app.example.test".to_string(),
+                exchange_endpoint: "https://api.example.net/gamepilot/exchange".to_string(),
+                session_bootstrap_endpoint: "https://app.example.test/gamepilot/bootstrap".to_string(),
+                profile_id: super::browser_profile_id("https://app.example.test"),
                 created_at: std::time::Instant::now() - std::time::Duration::from_secs(601),
             });
         }
@@ -1249,10 +1351,10 @@ mod tests {
             "gamepilot://oauth/return?state=expired-deep-link-state&handoff=0123456789abcdef0123456789abcdef"
         ).unwrap();
         assert_eq!(
-            super::consume_gamepilot_oauth_handoff(&callback),
+            super::consume_gamepilot_oauth_handoff(&callback, resolve_test_integration),
             Some((label.to_string(), "expired"))
         );
-        assert_eq!(super::consume_gamepilot_oauth_handoff(&callback), None);
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&callback, resolve_test_integration), None);
     }
 
 }
