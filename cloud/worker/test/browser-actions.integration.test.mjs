@@ -113,6 +113,17 @@ test("popup pages are registered, switchable and capped per session", { timeout:
     const popup = tabs.find(tab => tab.tabId !== firstId);
     assert.ok(popup);
     assert.equal(popup.active, true);
+    // A page event fires before its navigation necessarily commits. Wait for
+    // the popup document to load before interacting with its DOM.
+    for (let i = 0; i < 60; i++) {
+      tabs = await manager.listTabs(session.sessionId);
+      const loadedPopup = tabs.find(tab => tab.tabId === popup.tabId);
+      if (loadedPopup?.url.endsWith("/popup") && loadedPopup.title === "GamePilot integration fixture") break;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    const loadedPopup = tabs.find(tab => tab.tabId === popup.tabId);
+    assert.equal(loadedPopup?.url.endsWith("/popup"), true, "popup navigation should finish");
+    assert.equal(loadedPopup?.title, "GamePilot integration fixture", "popup document should be ready");
     const nestedPopup = await manager.executeAction(session.sessionId, { type: "click", selector: "#open-popup" });
     assert.equal(nestedPopup.outcome, "success");
     for (let i = 0; i < 30; i++) {
