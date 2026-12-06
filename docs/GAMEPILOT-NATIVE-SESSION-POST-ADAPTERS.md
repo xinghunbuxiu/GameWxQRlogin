@@ -144,11 +144,11 @@ The pending transaction remains process-memory-only. The label/profile-key bindi
 
 `desktop/src-tauri/src/native_transport.rs` now contains an isolated native POST transport:
 
-- Uses Hickory's Tokio resolver with a bounded DNS lookup timeout and a single configured attempt.
+- Uses Hickory's Tokio resolver initialized from the operating system DNS configuration (including VPN/split-DNS settings), with a hard three-second lookup deadline.
 - Validates the complete A/AAAA answer set with the deny-by-default public-address validator; any private or special-use address rejects the whole set.
 - Pins the validated socket addresses into the HTTP client's resolver override. The request URL retains the original DNS hostname, so TLS certificate validation and SNI remain tied to that hostname rather than the pinned IP.
 - Uses a dedicated reqwest client with Rustls, `no_proxy()`, HTTPS-only mode, redirects disabled, connect/request timeouts, and no cookie store.
-- Rejects non-2xx responses and enforces request and streamed response body bounds; it does not trust Content-Length as the only size check.
+- Rejects non-2xx responses (including redirects) before reading their response bodies, and enforces request and streamed response body bounds; it does not trust Content-Length as the only size check. A stream-read failure clears the accumulated response buffer.
 - Endpoint validation rejects non-HTTPS URLs, IP literals, URL credentials, query strings and fragments.
 
 The transport is currently a native Rust helper only. It is not invoked by the OAuth/deep-link receiver, and no ticket or challenge is sent over the network. Its current unit tests cover endpoint policy and client construction; mock HTTPS integration tests for redirect responses, oversized streamed bodies, TLS hostname mismatch, DNS rebinding and timeout behavior are still required before enabling redemption. Do not treat the presence of this module as proof of production SSRF resistance or end-to-end authorization.
