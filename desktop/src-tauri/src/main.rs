@@ -22,6 +22,20 @@ use wait_timeout::ChildExt;
 
 const TARGET_GAME_PACKAGE: &str = "com.myretirementtime.wdylsg";
 static NEXT_BROWSER_POPUP_ID: AtomicU64 = AtomicU64::new(1);
+static NEXT_BROWSER_POPUP_REQUEST_ID: AtomicU64 = AtomicU64::new(1);
+
+struct PendingBrowserPopup {
+    source_label: String,
+    origin: String,
+    target: url::Url,
+    created_at: Instant,
+}
+
+static PENDING_BROWSER_POPUPS: OnceLock<Mutex<HashMap<String, PendingBrowserPopup>>> = OnceLock::new();
+
+fn pending_browser_popups() -> &'static Mutex<HashMap<String, PendingBrowserPopup>> {
+    PENDING_BROWSER_POPUPS.get_or_init(|| Mutex::new(HashMap::new()))
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -632,14 +646,34 @@ fn browser_window_builder<'a>(
         .on_new_window({
             let event_app = app.clone();
             let event_label = label.to_string();
+            let event_origin = origin.to_string();
             move |popup_url, _features| {
-                let _ = event_app.emit(
-                    "gamepilot://browser-popup-request",
-                    serde_json::json!({
-                        "label": event_label.clone(),
-                        "url": popup_url.as_str()
-                    }),
-                );
+                // Keep the complete target URL (including OAuth parameters) in
+                // native memory. Frontend receives only a redacted preview and
+                // a one-shot request handle; it never receives authorization codes.
+                if matches!(popup_url.scheme(), "http" | "https" | "mailto" | "tel" | "weixin") {
+                    let request_id = format!(
+                        "popup-request-{}",
+                        NEXT_BROWSER_POPUP_REQUEST_ID.fetch_add(1, Ordering::Relaxed)
+                    );
+                    if let Ok(mut pending) = pending_browser_popups().lock() {
+                        pending.retain(|_, item| item.created_at.elapsed() <= Duration::from_secs(60));
+                        pending.insert(request_id.clone(), PendingBrowserPopup {
+                            source_label: event_label.clone(),
+                            origin: event_origin.clone(),
+                            target: popup_url.clone(),
+                            created_at: Instant::now(),
+                        });
+                        let _ = event_app.emit(
+                            "gamepilot://browser-popup-request",
+                            serde_json::json!({
+                                "label": event_label.clone(),
+                                "requestId": request_id,
+                                "url": sanitize_browser_event_url(&popup_url)
+                            }),
+                        );
+                    }
+                }
                 tauri::webview::NewWindowResponse::Deny
             }
         })
@@ -734,16 +768,38 @@ fn open_external_url(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn open_browser_popup(
+async fn open_browser_popup_request(
     app: tauri::AppHandle,
-    origin: String,
-    url: String,
+    source_label: String,
+    request_id: String,
 ) -> Result<String, String> {
-    let origin_url = parse_browser_url(&origin)?;
+    let request = {
+        let mut pending = pending_browser_popups().lock()
+            .map_err(|_| "网页弹窗请求暂不可用。".to_string())?;
+        let item = pending.remove(&request_id)
+            .ok_or_else(|| "网页弹窗请求不存在或已被消费。".to_string())?;
+        if item.source_label != source_label
+            || item.created_at.elapsed() > Duration::from_secs(60)
+            || !browser_label_matches_origin(&source_label, &item.origin)
+        {
+            return Err("网页弹窗请求来源或有效期校验失败。".to_string());
+        }
+        item
+    };
+
+    if matches!(request.target.scheme(), "mailto" | "tel" | "weixin") {
+        let external = parse_external_url(request.target.as_str())?;
+        tauri_plugin_opener::open_url(external.as_str(), None::<&str>)
+            .map_err(|error| format!("无法交给系统应用打开：{error}"))?;
+        return Ok("external".to_string());
+    }
+
+    let parsed = parse_browser_url(request.target.as_str())?;
+    let origin_url = parse_browser_url(&request.origin)?;
     let normalized_origin = origin_url.origin().ascii_serialization();
-    let parsed = parse_browser_url(&url)?;
     let id = NEXT_BROWSER_POPUP_ID.fetch_add(1, Ordering::Relaxed);
-    let profile_key = browser_window_label(&browser_profile_id(&normalized_origin)).trim_start_matches("gamepilot-web-").to_string();
+    let profile_key = browser_window_label(&browser_profile_id(&normalized_origin))
+        .trim_start_matches("gamepilot-web-").to_string();
     let label = format!("gamepilot-popup-{profile_key}-{id}");
     browser_window_builder(&app, &label, parsed, &normalized_origin)
         .build()
@@ -1640,7 +1696,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_adb_snapshot, get_scrcpy_status, start_scrcpy, stop_scrcpy, adb_pair, adb_connect, adb_disconnect, get_adb_device_details, launch_target_game, install_target_game, uninstall_target_game, open_browser_url, open_browser_popup, open_external_url, browser_back, browser_forward, browser_reload, clear_browser_profile, clear_all_browser_profiles, close_browser_window, integration_registry::list_site_integrations, integration_registry::save_site_integration, integration_registry::delete_site_integration])
+        .invoke_handler(tauri::generate_handler![get_adb_snapshot, get_scrcpy_status, start_scrcpy, stop_scrcpy, adb_pair, adb_connect, adb_disconnect, get_adb_device_details, launch_target_game, install_target_game, uninstall_target_game, open_browser_url, open_browser_popup_request, open_external_url, browser_back, browser_forward, browser_reload, clear_browser_profile, clear_all_browser_profiles, close_browser_window, integration_registry::list_site_integrations, integration_registry::save_site_integration, integration_registry::delete_site_integration])
         .run(tauri::generate_context!())
         .expect("error while running GamePilot");
 }
