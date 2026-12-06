@@ -143,7 +143,7 @@ mod tests {
         ValidatedSessionCookie {
             host: host.to_string(),
             host_only: true,
-            name: "__Host-gamepilot_session".to_string(),
+            name: "GPSESSION".to_string(),
             value: "opaque-secret-value".to_string(),
             path: "/".to_string(),
             max_age_seconds: 600,
