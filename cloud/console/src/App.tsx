@@ -5,25 +5,33 @@ type Profile = "android" | "iphone";
 type EventItem = { sequence?: number; occurredAt?: string; type?: string; action?: string; outcome?: string; url?: string; durationMs?: number };
 const API = "/api/gamepilot";
 async function request(path: string, init?: RequestInit) {
-  const target = path.startsWith("/auth/") ? "/api" + path : API + path;\n  const response = await fetch(target, { credentials: "same-origin", ...init, headers: { "content-type": "application/json", ...init?.headers } });
+  const target = path.startsWith("/auth/") ? "/api" + path : API + path;
+  const response = await fetch(target, { credentials: "same-origin", ...init, headers: { "content-type": "application/json", ...init?.headers } });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || `请求失败 (${response.status})`);
   return data;
 }
 export default function App() {
-  const [authenticated, setAuthenticated] = useState<boolean | null>(null);\n  const [password, setPassword] = useState("");\n  const [profile, setProfile] = useState<Profile>("android");
+  const [authenticated, setAuthenticated] = useState<boolean | null>(null);
+  const [password, setPassword] = useState("");
+  const [profile, setProfile] = useState<Profile>("android");
   const [address, setAddress] = useState("https://example.com/");
   const [sessionId, setSessionId] = useState("");
   const [events, setEvents] = useState<EventItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("控制台界面已就绪，等待连接安全网关。");
   const [currentUrl, setCurrentUrl] = useState("");
-  useEffect(() => { fetch("/api/auth/me", { credentials: "same-origin" }).then(r => r.json()).then(async d => { setAuthenticated(!!d.authenticated); if (d.authenticated) { const r = await request("/sessions"); const first = r.sessions?.[0]; if (first) { setSessionId(first.sessionId); setProfile(first.profile); } } }).catch(() => setAuthenticated(false)); }, []);\n  async function login(e: FormEvent) { e.preventDefault(); await run(async () => { await request("/auth/login", { method: "POST", body: JSON.stringify({ password }) }); setPassword(""); setAuthenticated(true); setNotice("登录成功"); }); }\n  async function logout() { await run(async () => { await request("/auth/logout", { method: "POST" }); setAuthenticated(false); setSessionId(""); setEvents([]); }); }\n  async function run(task: () => Promise<void>) { setBusy(true); setNotice(""); try { await task(); } catch (e) { setNotice(e instanceof Error ? e.message : "操作失败"); } finally { setBusy(false); } }
+  useEffect(() => { fetch("/api/auth/me", { credentials: "same-origin" }).then(r => r.json()).then(async d => { setAuthenticated(!!d.authenticated); if (d.authenticated) { const r = await request("/sessions"); const first = r.sessions?.[0]; if (first) { setSessionId(first.sessionId); setProfile(first.profile); } } }).catch(() => setAuthenticated(false)); }, []);
+  async function login(e: FormEvent) { e.preventDefault(); await run(async () => { await request("/auth/login", { method: "POST", body: JSON.stringify({ password }) }); setPassword(""); setAuthenticated(true); setNotice("登录成功"); }); }
+  async function logout() { await run(async () => { await request("/auth/logout", { method: "POST" }); setAuthenticated(false); setSessionId(""); setEvents([]); }); }
+  async function run(task: () => Promise<void>) { setBusy(true); setNotice(""); try { await task(); } catch (e) { setNotice(e instanceof Error ? e.message : "操作失败"); } finally { setBusy(false); } }
   async function createSession() { await run(async () => { const r = await request("/sessions", { method: "POST", body: JSON.stringify({ profile }) }); setSessionId(r.session?.sessionId || ""); setCurrentUrl(""); setEvents([]); setNotice("会话已创建"); }); }
   async function navigate() { if (!sessionId) return setNotice("请先创建会话"); await run(async () => { await request(`/sessions/${sessionId}`, { method: "POST", body: JSON.stringify({ url: address }) }); setCurrentUrl(address); await refreshEvents(); }); }
   async function refreshEvents() { if (!sessionId) return; const r = await request(`/sessions/${sessionId}/events`); setEvents(r.events || []); }
   async function closeSession() { if (!sessionId) return; await run(async () => { await request(`/sessions/${sessionId}/close`, { method: "POST" }); setSessionId(""); setCurrentUrl(""); setEvents([]); setNotice("会话已关闭"); }); }
-  if (authenticated === null) return <main className="shell"><div className="auth-loading">正在验证登录状态…</div></main>;\n  if (!authenticated) return <main className="shell auth-shell"><form className="login-card" onSubmit={login}><div className="brand-mark">G</div><div className="eyebrow">GAMEPILOT CLOUD</div><h1>登录控制台</h1><p>使用管理员凭据访问云端浏览器。</p><label>管理员密码<input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required /></label><button className="primary" disabled={busy || !password}>登录</button>{notice && <div className="auth-error">{notice}</div>}</form></main>;\n  return <main className="shell">
+  if (authenticated === null) return <main className="shell"><div className="auth-loading">正在验证登录状态…</div></main>;
+  if (!authenticated) return <main className="shell auth-shell"><form className="login-card" onSubmit={login}><div className="brand-mark">G</div><div className="eyebrow">GAMEPILOT CLOUD</div><h1>登录控制台</h1><p>使用管理员凭据访问云端浏览器。</p><label>管理员密码<input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required /></label><button className="primary" disabled={busy || !password}>登录</button>{notice && <div className="auth-error">{notice}</div>}</form></main>;
+  return <main className="shell">
     <header className="topbar"><a className="brand"><span className="brand-mark">G</span><span>GamePilot <small>CLOUD BROWSER</small></span></a><div className="top-status"><span className="status-dot"/>{sessionId ? "会话已建立" : "等待连接"}<span className="divider"/> <ShieldCheck size={15}/> 安全网关 <button className="logout-button" onClick={logout} disabled={busy}>退出</button></div></header>
     <section className="workspace">
       <aside className="sidebar"><div className="side-heading">运行环境</div><button className={profile === "android" ? "device active" : "device"} onClick={() => setProfile("android")}><Smartphone/><span><b>Android 模拟</b><small>Chromium · Pixel 7</small></span></button><button className={profile === "iphone" ? "device active" : "device"} onClick={() => setProfile("iphone")}><TabletSmartphone/><span><b>iPhone 模拟</b><small>WebKit · iPhone 13</small></span></button><div className="side-note"><ShieldCheck size={16}/><span>独立浏览上下文<br/>Cookie / Storage 隔离</span></div><div className="session-card"><div className="side-heading">当前会话</div><div className="session-id">{sessionId || "尚未创建"}</div><button className="outline full" disabled={busy || !sessionId} onClick={closeSession}><X size={14}/> 关闭会话</button></div></aside>
