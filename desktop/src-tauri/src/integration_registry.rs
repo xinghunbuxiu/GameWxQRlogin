@@ -3,6 +3,7 @@ use sha2::Digest;
 use tauri::{AppHandle, Manager};
 use url::{Host, Url};
 use std::{
+    collections::HashSet,
     fs,
     io::Write,
     path::PathBuf,
@@ -147,6 +148,8 @@ fn read_registry(path: &PathBuf) -> Result<Vec<SiteIntegration>, String> {
     if records.len() > MAX_INTEGRATIONS {
         return Err("网站集成数量超过安全限制。".to_string());
     }
+    let mut seen_ids = HashSet::with_capacity(records.len());
+    let mut seen_origins = HashSet::with_capacity(records.len());
     for record in &records {
         let input = SaveSiteIntegration {
             origin: record.origin.clone(),
@@ -157,8 +160,12 @@ fn read_registry(path: &PathBuf) -> Result<Vec<SiteIntegration>, String> {
         if origin != record.origin
             || exchange != record.exchange_endpoint
             || bootstrap != record.session_bootstrap_endpoint
-            || record.id.is_empty()
+            || record.id.len() != 64
+            || !record.id.bytes().all(|byte| byte.is_ascii_hexdigit())
             || record.version == 0
+            || record.created_at > record.updated_at
+            || !seen_ids.insert(record.id.as_str())
+            || !seen_origins.insert(record.origin.as_str())
         {
             return Err("网站集成配置未通过原生安全校验，已拒绝使用。".to_string());
         }
