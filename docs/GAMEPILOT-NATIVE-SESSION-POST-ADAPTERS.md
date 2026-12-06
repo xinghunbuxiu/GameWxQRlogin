@@ -187,3 +187,8 @@ The transport is currently a native Rust helper only. It is not invoked by the O
 
 - The desktop deep-link receiver now validates the ticket as a 32–2048 character base64url token (A-Z, a-z, 0-9, underscore, hyphen) before accepting the callback. Percent-decoded separators, padding, whitespace and other punctuation are rejected.
 - This is input-shape validation only. The receiver still does not redeem, persist, emit or log the ticket; native ticket exchange remains disabled until a cooperating backend protocol and cookie-store adapter are implemented and tested.
+
+
+### Versioned website handoff wire contract (2026-12-06)
+
+The closed v1 request/response contract is documented in `docs/GAMEPILOT-WEBSITE-HANDOFF-PROTOCOL-V1.md`. It defines the ticket exchange JSON, the same-origin bootstrap JSON, response status/body rules, independent Set-Cookie headers, single-use/expiry requirements, and server-backed completion gate. This is a client/backend contract proposal, not evidence that a website backend implements it. Client redemption remains disabled pending native in-memory ticket handling, content-type/status enforcement, mock HTTPS integration tests, platform cookie adapters, and original-WebView verification.
