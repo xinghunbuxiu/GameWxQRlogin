@@ -104,8 +104,19 @@ Before enabling ticket redemption:
 
 ## Current implementation status
 
-The GamePilot desktop integration registry stores endpoint configuration in Rust-owned application config storage, with native validation and per-record versions. The deep-link receiver still validates and discards the opaque ticket. Native HTTPS ticket redemption, native challenge POST, native cookie-store installation, server-backed session verification and actual website session establishment are not implemented. This document records the preferred architecture and a security gate; it is not a feature-completion claim.
+The GamePilot desktop integration registry stores endpoint configuration in Rust-owned application config storage, with native validation and per-record versions. The deep-link receiver still validates and discards the opaque ticket. A Rust-only `native_session` module now defines strict exchange-response validation and parses bounded, host-only `Set-Cookie` headers into validated cookie records. It rejects mismatched audience/origin/state, expired or overlong challenges, Domain cookies, missing Secure/HttpOnly/Path/Max-Age/SameSite attributes, duplicate names/attributes, unsupported extensions, and excessive lifetimes. These are validation primitives only: native HTTPS ticket redemption, native challenge POST, native cookie-store installation, server-backed session verification and actual website session establishment are not implemented. This document records the preferred architecture and a security gate; it is not a feature-completion claim.
 
+## Native response validation primitives (implemented baseline)
+
+`desktop/src-tauri/src/native_session.rs` contains pure Rust validators intended to run before any credential reaches a WebView cookie API:
+
+- Exchange response schema is closed (`deny_unknown_fields`) and checks protocol version, integration audience, exact origin, constant-time state match, challenge token format, and a maximum 120-second expiry window.
+- Response-size constants are defined for exchange and bootstrap responses; the eventual transport must enforce these limits while streaming bytes, before deserialization.
+- Set-Cookie headers are handled as separate header values, capped at 8 headers and 4 KiB each. The parser requires host-only semantics (rejects `Domain`), `Secure`, `HttpOnly`, explicit `Path`, bounded positive `Max-Age` (30 days maximum), and `SameSite=Lax` or `Strict`.
+- Duplicate cookie names/attributes, malformed values, `Expires`, `Partitioned`, unknown attributes and unsupported cookie extensions fail closed.
+- The parser returns native Rust records only; no Tauri command exposes cookie values to React.
+
+These validators do not perform DNS resolution, HTTP requests, response-header extraction, cookie installation or authenticated-session verification. They must be connected only after the pinned HTTPS transport and per-platform native cookie-store adapters are implemented and tested.
 ## Rust-owned site integration registry (implemented baseline)
 
 The desktop prototype no longer treats React localStorage as the source of truth for site integration records.
