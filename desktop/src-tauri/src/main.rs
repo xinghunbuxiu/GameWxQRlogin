@@ -257,6 +257,16 @@ fn constant_time_eq(left: &str, right: &str) -> bool {
         .fold(0_u8, |difference, (a, b)| difference | (*a ^ *b)) == 0
 }
 
+/// Website-issued handoff tickets use an opaque base64url token alphabet.
+/// Reject whitespace, percent-decoded separators and control characters before
+/// the value can enter any native redemption path.
+fn is_opaque_handoff_ticket(value: &str) -> bool {
+    (32..=2048).contains(&value.len())
+        && value.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'
+        })
+}
+
 fn redirect_target_matches(expected: &url::Url, actual: &url::Url) -> bool {
     if expected.scheme() != "https"
         || actual.scheme() != "https"
@@ -473,7 +483,7 @@ where
 
     let state = single_query_value(target, "state")?;
     let handoff = single_query_value(target, "handoff")?;
-    if state.is_empty() || state.len() > 512 || handoff.len() < 32 || handoff.len() > 2048 {
+    if state.is_empty() || state.len() > 512 || !is_opaque_handoff_ticket(&handoff) {
         return None;
     }
 
@@ -1298,6 +1308,22 @@ mod tests {
             super::consume_gamepilot_oauth_handoff(&handoff, resolve_test_integration),
             Some((label, "handoff_received"))
         );
+    }
+
+    #[test]
+    fn accepts_only_base64url_opaque_handoff_ticket_characters() {
+        assert!(super::is_opaque_handoff_ticket("0123456789abcdef0123456789abcdef"));
+        assert!(super::is_opaque_handoff_ticket("A_-".repeat(11).as_str()));
+        for ticket in [
+            "short",
+            "0123456789abcdef0123456789abcde/",
+            "0123456789abcdef0123456789abcde+",
+            "0123456789abcdef0123456789abcde=",
+            "0123456789abcdef0123456789abcde%2F",
+            "0123456789abcdef0123456789abcde ",
+        ] {
+            assert!(!super::is_opaque_handoff_ticket(ticket), "{ticket}");
+        }
     }
 
     #[test]
