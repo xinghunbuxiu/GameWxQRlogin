@@ -244,6 +244,22 @@ pub async fn post_json_exchange(
     Ok(body)
 }
 
+
+fn validate_bootstrap_response_metadata(status: u16, body: &[u8], cookies: &[String]) -> Result<(), String> {
+    if status != 204 { return Err("Session Bootstrap 必须返回 HTTP 204。".to_string()); }
+    if !body.is_empty() { return Err("Session Bootstrap 的 HTTP 204 响应体必须为空。".to_string()); }
+    if cookies.is_empty() || cookies.len() > 8 { return Err("Session Bootstrap 必须返回 1–8 条独立 Set-Cookie。".to_string()); }
+    Ok(())
+}
+
+/// Strict bodyless Bootstrap transport. Cookie headers remain separate and
+/// are returned for native validation; this function never installs them.
+pub async fn post_json_bootstrap(endpoint: &str, request_body: &[u8]) -> Result<Vec<String>, String> {
+    let (status, body, cookies, _) = post_json_with_metadata(endpoint, request_body, 1).await?;
+    validate_bootstrap_response_metadata(status, &body, &cookies)?;
+    Ok(cookies)
+}
+
 /// Compatibility wrapper for JSON-only endpoints that must not establish a
 /// browser session. Session bootstrap callers must use the header-preserving API.
 pub async fn post_json_bounded(
@@ -321,6 +337,18 @@ mod tests {
         assert!(validate_exchange_response_metadata(200, &[], None).is_err());
         assert!(validate_exchange_response_metadata(200, &[], Some("application/json; charset=iso-8859-1")).is_err());
         assert!(validate_exchange_response_metadata(200, &["GPSESSION=x".to_string()], Some("application/json")).is_err());
+    }
+
+
+    #[test]
+    fn bootstrap_requires_exact_204_empty_body_and_bounded_cookie_headers() {
+        let cookies = vec!["GPSESSION=one; Path=/; Secure; HttpOnly; Max-Age=60; SameSite=Lax".to_string()];
+        assert!(validate_bootstrap_response_metadata(204, &[], &cookies).is_ok());
+        assert!(validate_bootstrap_response_metadata(200, &[], &cookies).is_err());
+        assert!(validate_bootstrap_response_metadata(204, b"{}", &cookies).is_err());
+        assert!(validate_bootstrap_response_metadata(204, &[], &[]).is_err());
+        let too_many = vec!["GP=x".to_string(); 9];
+        assert!(validate_bootstrap_response_metadata(204, &[], &too_many).is_err());
     }
 
     #[test]
