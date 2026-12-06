@@ -8,6 +8,7 @@ type SiteIntegration = {
   sessionBootstrapEndpoint: string;
   createdAt: number;
   updatedAt: number;
+  version: number;
 };
 
 function parseHttpsEndpoint(value: string, label: string): URL {
@@ -117,7 +118,7 @@ export default function IntegrationSettings() {
       </form>
       <div className="browser-integration-list">
         {loading ? <p className="browser-empty">正在读取原生网站集成配置…</p> : integrations.length === 0 ? <p className="browser-empty">尚未登记网站集成。没有明确合作的后端时，不会尝试兑换授权票据。</p> : integrations.map(item => <div className="browser-integration-item" key={item.id}>
-          <div><b>{item.origin}</b><small>兑换：{item.exchangeEndpoint}</small><small>建会话：{item.sessionBootstrapEndpoint}</small></div>
+          <div><b>{item.origin}</b><small>配置版本：v{item.version}</small><small>兑换：{item.exchangeEndpoint}</small><small>建会话：{item.sessionBootstrapEndpoint}</small></div>
           <button className="browser-record-remove" type="button" onClick={() => void remove(item.id)}>删除</button>
         </div>)}
       </div>
