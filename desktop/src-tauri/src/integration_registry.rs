@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::Digest;
+use tauri::{AppHandle, Manager};
+use url::{Host, Url};
 use std::{
     fs,
     io::Write,
@@ -14,12 +16,12 @@ fn registry_guard() -> Result<std::sync::MutexGuard<'static, ()>, String> {
     REGISTRY_LOCK.get_or_init(|| Mutex::new(())).lock()
         .map_err(|_| "网站集成配置锁异常，已拒绝操作。".to_string())
 }
-use tauri::{AppHandle, Manager};
-use url::{Host, Url};
 
 const FILE_NAME: &str = "site-integrations.json";
 const MAX_REGISTRY_BYTES: u64 = 256 * 1024;
 const MAX_INTEGRATIONS: usize = 100;
+
+fn default_integration_version() -> u64 { 1 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,6 +32,8 @@ pub struct SiteIntegration {
     pub session_bootstrap_endpoint: String,
     pub created_at: u128,
     pub updated_at: u128,
+    #[serde(default = "default_integration_version")]
+    pub version: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -154,6 +158,7 @@ fn read_registry(path: &PathBuf) -> Result<Vec<SiteIntegration>, String> {
             || exchange != record.exchange_endpoint
             || bootstrap != record.session_bootstrap_endpoint
             || record.id.is_empty()
+            || record.version == 0
         {
             return Err("网站集成配置未通过原生安全校验，已拒绝使用。".to_string());
         }
@@ -226,6 +231,8 @@ pub fn save_site_integration(
         existing.exchange_endpoint = exchange_endpoint;
         existing.session_bootstrap_endpoint = session_bootstrap_endpoint;
         existing.updated_at = timestamp;
+        existing.version = existing.version.checked_add(1)
+            .ok_or_else(|| "网站集成版本号溢出，已拒绝更新。".to_string())?;
     } else {
         if records.len() >= MAX_INTEGRATIONS {
             return Err(format!("最多只能登记 {MAX_INTEGRATIONS} 个网站集成。"));
@@ -240,6 +247,7 @@ pub fn save_site_integration(
             session_bootstrap_endpoint,
             created_at: timestamp,
             updated_at: timestamp,
+            version: 1,
         });
     }
 
