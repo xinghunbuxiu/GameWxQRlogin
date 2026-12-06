@@ -510,6 +510,7 @@ fn browser_window_builder<'a>(
     url: url::Url,
     origin: &'a str,
 ) -> tauri::webview::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle> {
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     let profile = browser_profile_id(origin);
     let builder = tauri::WebviewWindowBuilder::new(
         app,
@@ -1320,14 +1321,14 @@ mod tests {
 
     #[test]
     fn invalidates_pending_oauth_when_integration_version_changes() {
-        let label = super::browser_window_label(&super::browser_profile_id("https://app.example.test"));
+        let label = super::browser_window_label(&super::browser_profile_id("https://version-change.example.test"));
         let authorization = url::Url::parse(
             "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=version-bound-state"
         ).unwrap();
         assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
 
         let callback = url::Url::parse(
-            "https://app.example.test/callback?state=version-bound-state&code=one-time-code"
+            "https://version-change.example.test/callback?state=version-bound-state&code=one-time-code"
         ).unwrap();
         let changed_version = |origin: &str| {
             let mut integration = test_site_integration(origin);
@@ -1340,28 +1341,28 @@ mod tests {
 
     #[test]
     fn invalidates_pending_oauth_when_integration_is_deleted() {
-        let label = super::browser_window_label(&super::browser_profile_id("https://app.example.test"));
+        let label = super::browser_window_label(&super::browser_profile_id("https://deleted-site.example.test"));
         let authorization = url::Url::parse(
             "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=deleted-integration-state"
         ).unwrap();
         assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
 
         let callback = url::Url::parse(
-            "https://app.example.test/callback?state=deleted-integration-state&code=one-time-code"
+            "https://deleted-site.example.test/callback?state=deleted-integration-state&code=one-time-code"
         ).unwrap();
         assert_eq!(inspect_browser_oauth_navigation(&label, &callback, |_| None), Some("integration_changed"));
     }
 
     #[test]
     fn deep_link_revalidates_integration_version_before_handoff_acceptance() {
-        let label = super::browser_window_label(&super::browser_profile_id("https://app.example.test"));
+        let label = super::browser_window_label(&super::browser_profile_id("https://deep-link-version.example.test"));
         let authorization = url::Url::parse(
             "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=deep-link-version-state"
         ).unwrap();
         assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
 
         let callback = url::Url::parse(
-            "https://app.example.test/callback?state=deep-link-version-state&code=one-time-code"
+            "https://deep-link-version.example.test/callback?state=deep-link-version-state&code=one-time-code"
         ).unwrap();
         assert_eq!(inspect_browser_oauth_navigation(&label, &callback, resolve_test_integration), Some("validated"));
 
