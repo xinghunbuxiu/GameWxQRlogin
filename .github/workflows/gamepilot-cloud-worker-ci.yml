@@ -48,3 +48,16 @@ jobs:
           cache-dependency-path: cloud/console/package.json
       - run: npm install --no-audit --no-fund
       - run: npm run build
+
+  gateway-tests:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: cloud/gateway
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check src/index.mjs
+      - run: npm test
