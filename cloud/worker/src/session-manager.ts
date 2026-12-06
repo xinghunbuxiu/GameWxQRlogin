@@ -21,6 +21,12 @@ type ActiveSession = SessionSummary & {
 const MAX_ACTIVE_SESSIONS = 8;
 const ARTIFACT_ROOT = resolve(process.env.GAMEPILOT_ARTIFACT_DIR ?? "./private-artifacts");
 
+export async function createDeviceContext(browser: Browser, profile: DeviceProfile): Promise<BrowserContext> {
+  const descriptor = profile === "android" ? devices["Pixel 7"] : devices["iPhone 13"];
+  if (!descriptor) throw new Error(`Playwright device descriptor missing for ${profile}`);
+  return browser.newContext({ ...descriptor });
+}
+
 export class SessionManager {
   private readonly sessions = new Map<string, ActiveSession>();
   private browserPromises = new Map<"chromium" | "webkit", Promise<Browser>>();
@@ -32,12 +38,9 @@ export class SessionManager {
 
     const engine = profile === "android" ? "chromium" : "webkit";
     const browser = await this.getBrowser(engine);
-    const descriptor = profile === "android" ? devices["Pixel 7"] : devices["iPhone 13"];
-    if (!descriptor) throw new Error(`Playwright device descriptor missing for ${profile}`);
-
     // Every session receives a new, non-persistent BrowserContext. Contexts are
     // isolated from one another but share the worker's browser process.
-    const context = await browser.newContext({ ...descriptor });
+    const context = await createDeviceContext(browser, profile);
     const sessionId = randomUUID();
     const artifactDirectory = resolve(ARTIFACT_ROOT, sessionId);
 
