@@ -12,6 +12,7 @@ const html = `<!doctype html>
     <label>Choice <select id="choice"><option value="one">One</option><option value="two">Two</option></select></label>
     <button id="continue" type="button">Continue</button>
     <button id="open-popup" type="button" onclick="window.open(&quot;/popup&quot;,&quot;_blank&quot;)">Open popup</button>
+    <a id="open-target" href="/target" target="_blank">Open target blank</a>
     <p id="result" role="status">Not started</p>
     <div style="height:1600px"></div>
     <div id="below">Below the fold</div>
@@ -112,10 +113,26 @@ test("popup pages are registered, switchable and capped per session", { timeout:
     const popup = tabs.find(tab => tab.tabId !== firstId);
     assert.ok(popup);
     assert.equal(popup.active, true);
+    const nestedPopup = await manager.executeAction(session.sessionId, { type: "click", selector: "#open-popup" });
+    assert.equal(nestedPopup.outcome, "success");
+    for (let i = 0; i < 30; i++) {
+      tabs = await manager.listTabs(session.sessionId);
+      if (tabs.length === 3) break;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.equal(tabs.length, 3, "nested popup should be registered");
     await manager.activateTab(session.sessionId, firstId);
     tabs = await manager.listTabs(session.sessionId);
     assert.equal(tabs.find(tab => tab.tabId === firstId).active, true);
-    await manager.closeTab(session.sessionId, popup.tabId);
+    const targetBlank = await manager.executeAction(session.sessionId, { type: "click", selector: "#open-target" });
+    assert.equal(targetBlank.outcome, "success");
+    for (let i = 0; i < 30; i++) {
+      tabs = await manager.listTabs(session.sessionId);
+      if (tabs.length === 4) break;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.equal(tabs.length, 4, "target=_blank page should be registered");
+    for (const tab of tabs.filter(item => item.tabId !== firstId)) await manager.closeTab(session.sessionId, tab.tabId);
     assert.equal((await manager.listTabs(session.sessionId)).length, 1);
     for (let i = 0; i < 4; i++) await manager.createTab(session.sessionId);
     assert.equal((await manager.listTabs(session.sessionId)).length, 5);
