@@ -130,11 +130,18 @@ fn collect_set_cookie_headers(headers: &reqwest::header::HeaderMap) -> Result<Ve
         .collect()
 }
 
-async fn read_bounded_response(mut response: Response, limit: usize) -> Result<(u16, Vec<u8>, Vec<String>), String> {
+async fn read_bounded_response(
+    mut response: Response,
+    limit: usize,
+) -> Result<(u16, Vec<u8>, Vec<String>, Option<String>), String> {
     let status = response.status().as_u16();
     // Reject redirects and error responses before reading any response body.
     validate_success_status(status)?;
     validate_content_length(response.content_length(), limit)?;
+    let content_type = response.headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
     // Preserve each Set-Cookie field independently. Combining them with commas
     // corrupts Expires attributes and can change cookie boundaries.
     let set_cookie_headers = collect_set_cookie_headers(response.headers())?;
@@ -152,17 +159,17 @@ async fn read_bounded_response(mut response: Response, limit: usize) -> Result<(
         };
         append_bounded_chunk(&mut body, &chunk, limit)?;
     }
-    Ok((status, body, set_cookie_headers))
+    Ok((status, body, set_cookie_headers, content_type))
 }
 
 /// Makes a pinned, redirect-free HTTPS POST and preserves individual Set-Cookie
 /// headers for native validation. It intentionally has no cookie jar; response
 /// cookies are never installed automatically by this client.
-pub async fn post_json_bounded_with_headers(
+async fn post_json_with_metadata(
     endpoint: &str,
     request_body: &[u8],
     max_response_bytes: usize,
-) -> Result<(u16, Vec<u8>, Vec<String>), String> {
+) -> Result<(u16, Vec<u8>, Vec<String>, Option<String>), String> {
     if request_body.is_empty() || request_body.len() > MAX_REQUEST_BODY_BYTES {
         return Err("HTTPS 请求体为空或超过允许大小。".to_string());
     }
@@ -186,6 +193,48 @@ pub async fn post_json_bounded_with_headers(
     read_bounded_response(response, max_response_bytes).await
 }
 
+/// General native JSON POST retaining independent Set-Cookie fields.
+pub async fn post_json_bounded_with_headers(
+    endpoint: &str,
+    request_body: &[u8],
+    max_response_bytes: usize,
+) -> Result<(u16, Vec<u8>, Vec<String>), String> {
+    let (status, body, cookies, _) =
+        post_json_with_metadata(endpoint, request_body, max_response_bytes).await?;
+    Ok((status, body, cookies))
+}
+
+/// Ticket Exchange is deliberately stricter than the generic transport:
+/// exactly HTTP 200, application/json (optional UTF-8 charset), and no cookies.
+pub async fn post_json_exchange(
+    endpoint: &str,
+    request_body: &[u8],
+    max_response_bytes: usize,
+) -> Result<Vec<u8>, String> {
+    let (status, body, cookies, content_type) =
+        post_json_with_metadata(endpoint, request_body, max_response_bytes).await?;
+    if status != 200 {
+        return Err("Ticket Exchange 必须返回 HTTP 200。".to_string());
+    }
+    if !cookies.is_empty() {
+        return Err("Ticket Exchange 禁止返回 Set-Cookie。".to_string());
+    }
+    let valid_content_type = content_type.as_deref().is_some_and(|value| {
+        let mut parts = value.split(';');
+        let media_type = parts.next().unwrap_or("").trim();
+        let parameters: Vec<&str> = parts.map(str::trim).collect();
+        media_type.eq_ignore_ascii_case("application/json")
+            && parameters.iter().all(|parameter| {
+                parameter.eq_ignore_ascii_case("charset=utf-8")
+                    || parameter.eq_ignore_ascii_case("charset=\"utf-8\"")
+            })
+    });
+    if !valid_content_type {
+        return Err("Ticket Exchange 必须返回 application/json（UTF-8）。".to_string());
+    }
+    Ok(body)
+}
+
 /// Compatibility wrapper for JSON-only endpoints that must not establish a
 /// browser session. Session bootstrap callers must use the header-preserving API.
 pub async fn post_json_bounded(
@@ -193,8 +242,8 @@ pub async fn post_json_bounded(
     request_body: &[u8],
     max_response_bytes: usize,
 ) -> Result<(u16, Vec<u8>), String> {
-    let (status, body, set_cookie_headers) =
-        post_json_bounded_with_headers(endpoint, request_body, max_response_bytes).await?;
+    let (status, body, set_cookie_headers, _) =
+        post_json_with_metadata(endpoint, request_body, max_response_bytes).await?;
     if !set_cookie_headers.is_empty() {
         return Err("JSON-only HTTPS endpoint unexpectedly returned Set-Cookie headers.".to_string());
     }
