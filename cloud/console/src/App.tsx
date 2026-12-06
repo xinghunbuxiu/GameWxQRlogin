@@ -1,0 +1,41 @@
+import { useState } from "react";
+import { ArrowLeft, ArrowRight, CircleHelp, Clock3, Globe2, Monitor, Smartphone, TabletSmartphone, ShieldCheck, Play, RotateCw, X } from "lucide-react";
+
+type Profile = "android" | "iphone";
+type EventItem = { sequence?: number; occurredAt?: string; type?: string; action?: string; outcome?: string; url?: string; durationMs?: number };
+const API = "/api/gamepilot";
+async function request(path: string, init?: RequestInit) {
+  const response = await fetch(API + path, { ...init, headers: { "content-type": "application/json", ...init?.headers } });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `请求失败 (${response.status})`);
+  return data;
+}
+export default function App() {
+  const [profile, setProfile] = useState<Profile>("android");
+  const [address, setAddress] = useState("https://example.com/");
+  const [sessionId, setSessionId] = useState("");
+  const [events, setEvents] = useState<EventItem[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("控制台界面已就绪，等待连接安全网关。");
+  const [currentUrl, setCurrentUrl] = useState("");
+  async function run(task: () => Promise<void>) { setBusy(true); setNotice(""); try { await task(); } catch (e) { setNotice(e instanceof Error ? e.message : "操作失败"); } finally { setBusy(false); } }
+  async function createSession() { await run(async () => { const r = await request("/sessions", { method: "POST", body: JSON.stringify({ profile }) }); setSessionId(r.sessionId); setCurrentUrl(""); setEvents([]); setNotice("会话已创建"); }); }
+  async function navigate() { if (!sessionId) return setNotice("请先创建会话"); await run(async () => { await request(`/sessions/${sessionId}/navigate`, { method: "POST", body: JSON.stringify({ url: address }) }); setCurrentUrl(address); await refreshEvents(); }); }
+  async function refreshEvents() { if (!sessionId) return; const r = await request(`/sessions/${sessionId}/events`); setEvents(r.events || []); }
+  async function closeSession() { if (!sessionId) return; await run(async () => { await request(`/sessions/${sessionId}/close`, { method: "POST" }); setSessionId(""); setCurrentUrl(""); setEvents([]); setNotice("会话已关闭"); }); }
+  return <main className="shell">
+    <header className="topbar"><a className="brand"><span className="brand-mark">G</span><span>GamePilot <small>CLOUD BROWSER</small></span></a><div className="top-status"><span className="status-dot"/>{sessionId ? "会话已建立" : "等待连接"}<span className="divider"/> <ShieldCheck size={15}/> 安全网关</div></header>
+    <section className="workspace">
+      <aside className="sidebar"><div className="side-heading">运行环境</div><button className={profile === "android" ? "device active" : "device"} onClick={() => setProfile("android")}><Smartphone/><span><b>Android 模拟</b><small>Chromium · Pixel 7</small></span></button><button className={profile === "iphone" ? "device active" : "device"} onClick={() => setProfile("iphone")}><TabletSmartphone/><span><b>iPhone 模拟</b><small>WebKit · iPhone 13</small></span></button><div className="side-note"><ShieldCheck size={16}/><span>独立浏览上下文<br/>Cookie / Storage 隔离</span></div><div className="session-card"><div className="side-heading">当前会话</div><div className="session-id">{sessionId || "尚未创建"}</div><button className="outline full" disabled={busy || !sessionId} onClick={closeSession}><X size={14}/> 关闭会话</button></div></aside>
+      <section className="main-panel"><div className="page-title"><div><div className="eyebrow">REMOTE BROWSER SESSION</div><h1>云端浏览器</h1><p>在 PC 浏览器中创建并管理隔离的移动浏览会话。</p></div><button className="primary" disabled={busy || !!sessionId} onClick={createSession}><Play size={15}/> 创建会话</button></div>
+        <div className="browser"><div className="browser-toolbar"><div className="nav-icons"><button disabled><ArrowLeft/></button><button disabled><ArrowRight/></button><button disabled={!sessionId || busy} onClick={navigate}><RotateCw/></button></div><form className="address" onSubmit={e => { e.preventDefault(); navigate(); }}><Globe2 size={15}/><input value={address} onChange={e => setAddress(e.target.value)} placeholder="输入 https:// 网站地址" /><button disabled={!sessionId || busy} aria-label="打开网址"><ArrowRight size={16}/></button></form><button className="icon-button" title="刷新事件" disabled={!sessionId || busy} onClick={() => run(refreshEvents)}><Clock3/></button></div>
+          <div className="viewport"><div className="empty-state"><div className="screen-icon"><Monitor size={30}/></div><h2>{sessionId ? "会话已就绪" : "准备启动云端浏览器"}</h2><p>{sessionId ? "输入 HTTPS 地址并打开，浏览器画面流将在后续阶段接入。" : "选择左侧设备配置，然后创建一个隔离会话。"}</p>{currentUrl && <span className="current-url">{currentUrl}</span>}<span className="sim-label">{profile === "android" ? "ANDROID · PIXEL 7" : "IOS · IPHONE 13"}</span></div></div>
+          <div className="browser-footer"><span><span className="status-dot"/> {sessionId ? "Worker session active" : "No active session"}</span><span>画面流：待接入</span></div>
+        </div>
+        {notice && <div className="notice"><CircleHelp size={16}/>{notice}</div>}
+        <div className="bottom-grid"><section className="panel-card"><div className="card-head"><div><h3>操作记录</h3><p>当前会话的导航与动作事件</p></div><button className="text-button" disabled={!sessionId || busy} onClick={() => run(refreshEvents)}>刷新记录</button></div>{events.length ? <div className="event-list">{events.map((ev,i)=><div className="event" key={ev.sequence ?? i}><span className={ev.outcome === "success" ? "event-mark ok" : "event-mark"}>{ev.outcome === "success" ? "✓" : "!"}</span><div><b>{ev.action || ev.type || "event"}</b><small>{ev.url || "—"}</small></div><time>{ev.durationMs ?? 0} ms</time></div>)}</div> : <div className="quiet-empty">暂无事件记录</div>}</section><section className="panel-card"><div className="card-head"><div><h3>会话信息</h3><p>隔离环境与安全状态</p></div></div><div className="info-row"><span>运行配置</span><b>{profile === "android" ? "Android / Chromium" : "iPhone / WebKit"}</b></div><div className="info-row"><span>网络策略</span><b className="muted">HTTPS 限制 · SSRF 检查</b></div><div className="info-row"><span>会话存储</span><b>独立 BrowserContext</b></div><div className="info-row"><span>实时画面</span><b className="muted">尚未接入</b></div></section></div>
+      </section>
+    </section>
+    <footer>GamePilot Cloud · 移动浏览器模拟不等同于真实 Android / iOS 或微信客户端。</footer>
+  </main>;
+}
