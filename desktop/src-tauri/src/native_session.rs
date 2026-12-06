@@ -1,4 +1,4 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 pub const MAX_EXCHANGE_RESPONSE_BYTES: usize = 16 * 1024;
@@ -7,6 +7,24 @@ pub const MAX_SET_COOKIE_HEADERS: usize = 8;
 pub const MAX_SET_COOKIE_HEADER_BYTES: usize = 4096;
 pub const MAX_CHALLENGE_TTL_SECONDS: u64 = 120;
 pub const MAX_SESSION_COOKIE_AGE_SECONDS: u64 = 30 * 24 * 60 * 60;
+
+/// Closed v1 wire request. Construct only from a Rust-owned integration and
+/// a consumed native pending transaction; never from frontend-supplied fields.
+#[derive(Debug, Serialize)]
+pub struct ExchangeRequest<'a> {
+    pub protocol_version: u8,
+    pub integration_id: &'a str,
+    pub origin: &'a str,
+    pub state: &'a str,
+    pub ticket: &'a str,
+}
+
+/// Closed v1 bootstrap request. The challenge must remain in native memory.
+#[derive(Debug, Serialize)]
+pub struct BootstrapRequest<'a> {
+    pub protocol_version: u8,
+    pub challenge: &'a str,
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -296,6 +314,33 @@ mod tests {
             expires_at: 1_700_000_060,
             challenge: "A".repeat(48),
         }
+    }
+
+    #[test]
+    fn serializes_v1_exchange_and_bootstrap_requests_with_closed_field_sets() {
+        let exchange = ExchangeRequest {
+            protocol_version: 1,
+            integration_id: "integration-123",
+            origin: "https://app.example.com",
+            state: "oauth-state-123",
+            ticket: "A".repeat(32).as_str(),
+        };
+        let exchange_json = serde_json::to_value(&exchange).unwrap();
+        assert_eq!(exchange_json.as_object().unwrap().len(), 5);
+        assert_eq!(exchange_json["protocol_version"], 1);
+        assert_eq!(exchange_json["integration_id"], "integration-123");
+        assert_eq!(exchange_json["origin"], "https://app.example.com");
+        assert_eq!(exchange_json["state"], "oauth-state-123");
+        assert_eq!(exchange_json["ticket"].as_str().unwrap().len(), 32);
+
+        let bootstrap = BootstrapRequest {
+            protocol_version: 1,
+            challenge: "B".repeat(32).as_str(),
+        };
+        let bootstrap_json = serde_json::to_value(&bootstrap).unwrap();
+        assert_eq!(bootstrap_json.as_object().unwrap().len(), 2);
+        assert_eq!(bootstrap_json["protocol_version"], 1);
+        assert_eq!(bootstrap_json["challenge"].as_str().unwrap().len(), 32);
     }
 
     #[test]
