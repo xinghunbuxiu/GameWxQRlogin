@@ -12,6 +12,7 @@ const cookieName = "gp_console";
 const sessionTtlMs = 8 * 60 * 60 * 1000;
 const maxBodyBytes = 8 * 1024;
 const ownedSessions = new Map();
+const activeAuthSessions = new Map();
 const loginAttempts = new Map();
 
 function json(res, status, body, headers = {}) {
@@ -23,10 +24,13 @@ function cookieHeader(value, maxAge) {
 }
 function sign(value) { return createHmac("sha256", cookieSecret).update(value).digest("base64url"); }
 function makeCookie(user) {
-  const payload = Buffer.from(JSON.stringify({ user, exp: Date.now() + sessionTtlMs, nonce: randomBytes(12).toString("hex") })).toString("base64url");
+  const nonce = randomBytes(12).toString("hex");
+  const exp = Date.now() + sessionTtlMs;
+  activeAuthSessions.set(nonce, exp);
+  const payload = Buffer.from(JSON.stringify({ user, exp, nonce })).toString("base64url");
   return `${payload}.${sign(payload)}`;
 }
-function readCookie(req) {
+function decodeCookie(req) {
   const raw = req.headers.cookie?.split(";").map(x => x.trim()).find(x => x.startsWith(cookieName + "="))?.slice(cookieName.length + 1);
   if (!raw) return null;
   const [payload, signature] = raw.split(".");
@@ -36,9 +40,12 @@ function readCookie(req) {
   if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
   try {
     const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-    return typeof data.user === "string" && data.exp > Date.now() ? data.user : null;
+    if (typeof data.user !== "string" || typeof data.nonce !== "string" || data.exp <= Date.now()) return null;
+    if (activeAuthSessions.get(data.nonce) !== data.exp) return null;
+    return data;
   } catch { return null; }
 }
+function readCookie(req) { return decodeCookie(req)?.user ?? null; }
 function sameOrigin(req) {
   const origin = req.headers.origin;
   if (!origin) return false;
@@ -111,6 +118,8 @@ const server = createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname === "/api/auth/me") return json(res, 200, { authenticated: !!user, user: user ?? null });
   if (req.method === "POST" && url.pathname === "/api/auth/logout") {
     if (!sameOrigin(req)) return json(res, 403, { error: "origin check failed" });
+    const current = decodeCookie(req);
+    if (current) activeAuthSessions.delete(current.nonce);
     return json(res, 200, { authenticated: false }, { "set-cookie": cookieHeader("", 0) });
   }
   if (!user) return json(res, 401, { error: "authentication required" });
