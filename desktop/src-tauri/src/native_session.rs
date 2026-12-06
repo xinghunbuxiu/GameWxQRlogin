@@ -96,6 +96,42 @@ fn is_cookie_value_char(byte: u8) -> bool {
         || (b']'..=b'~').contains(&byte)
 }
 
+/// Returns true only for globally routable unicast addresses suitable for
+/// a future DNS-pinned HTTPS transport. This is a deny-by-default policy:
+/// special-purpose and transition ranges are rejected even if an OS marks
+/// them as globally reachable.
+pub fn is_public_routable_ip(address: std::net::IpAddr) -> bool {
+    match address {
+        std::net::IpAddr::V4(ip) => {
+            let [a, b, c, d] = ip.octets();
+            !(a == 0
+                || a == 10
+                || a == 127
+                || (a == 100 && (64..=127).contains(&b))
+                || (a == 169 && b == 254)
+                || (a == 172 && (16..=31).contains(&b))
+                || (a == 192 && b == 0 && c == 0)
+                || (a == 192 && b == 0 && c == 2)
+                || (a == 192 && b == 88 && c == 99)
+                || (a == 192 && b == 168)
+                || (a == 198 && (b == 18 || b == 19))
+                || (a == 198 && b == 51 && c == 100)
+                || (a == 203 && b == 0 && c == 113)
+                || a >= 224
+                || (a == 255 && b == 255 && c == 255 && d == 255))
+        }
+        std::net::IpAddr::V6(ip) => {
+            let octets = ip.octets();
+            let in_global_unicast = (octets[0] & 0xe0) == 0x20; // 2000::/3
+            let in_2001_special = octets[0] == 0x20 && octets[1] == 0x01
+                && (octets[2] & 0xfe) == 0x00; // 2001::/23
+            let in_6to4 = octets[0] == 0x20 && octets[1] == 0x02;
+            let in_documentation = octets[0] == 0x3f && (octets[1] & 0xf0) == 0xf0; // 3fff::/20
+            in_global_unicast && !in_2001_special && !in_6to4 && !in_documentation
+        }
+    }
+}
+
 fn is_canonical_dns_host(host: &str) -> bool {
     if host.is_empty()
         || host.len() > 253
@@ -294,6 +330,24 @@ mod tests {
             "GPSESSION=x; Path=/; Max-Age=60; Secure; HttpOnly; SameSite=Lax; Unknown=1",
         ] {
             assert!(validate_set_cookie_headers(&[header.to_string()], "app.example.com").is_err(), "{header}");
+        }
+    }
+
+    #[test]
+    fn accepts_only_public_unicast_ip_addresses_for_future_dns_pinning() {
+        for address in [
+            "8.8.8.8", "1.1.1.1", "2606:4700:4700::1111",
+        ] {
+            assert!(is_public_routable_ip(address.parse().unwrap()), "{address}");
+        }
+        for address in [
+            "0.0.0.0", "10.0.0.1", "100.64.0.1", "127.0.0.1",
+            "169.254.1.1", "172.16.0.1", "192.0.2.1", "192.168.1.1",
+            "198.18.0.1", "198.51.100.1", "203.0.113.1", "224.0.0.1",
+            "255.255.255.255", "::1", "::", "fc00::1", "fe80::1",
+            "2001:db8::1", "2001:20::1", "2002::1", "3fff::1",
+        ] {
+            assert!(!is_public_routable_ip(address.parse().unwrap()), "{address}");
         }
     }
 
