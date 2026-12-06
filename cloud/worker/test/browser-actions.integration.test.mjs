@@ -60,6 +60,7 @@ test("real browser navigation, structured actions and JPEG screenshot work end-t
       { type: "type", selector: "#code", value: "1234" },
       { type: "select", selector: "#choice", value: "two" },
       { type: "scroll", selector: "#below" },
+      { type: "wheel", deltaX: 0, deltaY: -600 },
       { type: "wait", selector: "#result" },
       { type: "press", selector: "#code", value: "Enter" },
       { type: "click_at", x: 20, y: 20 },
@@ -73,7 +74,7 @@ test("real browser navigation, structured actions and JPEG screenshot work end-t
     }
 
     const events = manager.listEvents(session.sessionId);
-    assert.equal(events?.length, 13);
+    assert.equal(events?.length, 14);
     assert.deepEqual(events?.slice(4).map(event => event.action), actions.map(action => action.type));
 
     const screenshot = await manager.screenshot(session.sessionId);
