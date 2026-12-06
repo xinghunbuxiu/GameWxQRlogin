@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod integration_registry;
+mod native_session;
 
 use serde::Serialize;
 use std::{
