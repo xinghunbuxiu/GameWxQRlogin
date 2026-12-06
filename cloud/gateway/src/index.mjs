@@ -13,6 +13,7 @@ const sessionTtlMs = 8 * 60 * 60 * 1000;
 const maxBodyBytes = 8 * 1024;
 const ownedSessions = new Map();
 const activeAuthSessions = new Map();
+const screenshotLastCapture = new Map();
 const loginAttempts = new Map();
 
 function json(res, status, body, headers = {}) {
@@ -160,6 +161,9 @@ const server = createServer(async (req, res) => {
     const id = screenshotMatch[1];
     const ownership = ownedSessions.get(id);
     if (!ownership || ownership.user !== user) return json(res, 404, { error: "session not found" });
+    const lastCapture = screenshotLastCapture.get(id) ?? 0;
+    if (Date.now() - lastCapture < 700) return json(res, 429, { error: "screenshot rate limit exceeded" });
+    screenshotLastCapture.set(id, Date.now());
     try {
       const result = await callWorkerImage(`/v1/sessions/${id}/screenshot`);
       if (Buffer.isBuffer(result.data)) {
@@ -191,7 +195,7 @@ const server = createServer(async (req, res) => {
       }
       if (session.suffix === "close" && req.method === "POST") {
         const result = await callWorker(`/v1/sessions/${session.id}/close`, "POST");
-        if (result.status >= 200 && result.status < 300) ownedSessions.delete(session.id);
+        if (result.status >= 200 && result.status < 300) { ownedSessions.delete(session.id); screenshotLastCapture.delete(session.id); }
         return json(res, result.status, result.data);
       }
     } catch (error) { return json(res, 502, { error: error.message }); }
