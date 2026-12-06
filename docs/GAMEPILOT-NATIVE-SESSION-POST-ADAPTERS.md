@@ -1,6 +1,6 @@
 # GamePilot native session bootstrap and cookie-store adapters
 
-Status: design gate. No website handoff adapter or native ticket redemption is implemented yet.
+Status: native pending-transaction binding implemented as a baseline; website ticket redemption and native cookie/session adapters remain unimplemented.
 
 ## Decision
 
@@ -46,9 +46,9 @@ Relevant API references:
 ## Required native flow
 
 1. The user starts authorization from a known GamePilot site workspace.
-2. Native code creates a random transaction/state and pins the actual originating WebView handle, integration ID, normalized origin, exact exchange endpoint and exact same-origin bootstrap endpoint.
+2. Native code observes an HTTPS OAuth authorization navigation in a registered site profile. It resolves the website callback Origin from the authorization request's `redirect_uri`, then snapshots the integration ID/version, normalized Origin, exact exchange/bootstrap endpoints, WebView label and origin-derived profile key into a process-memory pending transaction. The app never accepts these values from React or from the deep link.
 3. The system browser / genuine WeChat client performs the provider flow. The cooperating website backend completes provider validation.
-4. The app receives only the opaque website handoff ticket and state. It validates and atomically consumes the local pending transaction.
+4. The app receives only the opaque website handoff ticket and state. It validates the deep-link shape, matches exactly one pending transaction, checks expiry, re-resolves the integration and compares ID/version/Origin/endpoints/profile binding, then atomically consumes the local transaction. The website callback may have completed in the GamePilot WebView, a system browser, or the genuine WeChat client; the website-issued one-time ticket is the authority for backend redemption.
 5. Native code redeems the ticket over HTTPS against the previously configured exact exchange endpoint. It validates TLS, response size/content type/schema, integration audience, origin, transaction, expiry and one-time semantics. Redirects are disabled. DNS resolution and every connection target must be checked against loopback, private, link-local, reserved and otherwise non-public address ranges to prevent SSRF/DNS rebinding.
 6. The exchange returns only a narrowly scoped, short-lived, one-time bootstrap challenge. It must not return a provider token, general-purpose access token, or session cookie at this stage.
 7. Native code POSTs the challenge to the exact same-origin bootstrap endpoint using its own HTTPS client. The request has no ambient cookies, no redirects, a strict timeout and a small body/response limit. The challenge remains in native memory only.
@@ -74,8 +74,9 @@ Before enabling ticket redemption:
 - Native redemption accepts only an integration ID and transaction ID; it must resolve the origin, exchange endpoint and bootstrap endpoint from the Rust-owned record.
 - Never accept an arbitrary endpoint, origin, redirect URL, cookie domain or WebView label from React or from the deep-link callback.
 - Revalidate HTTPS, normalized origin, endpoint path, public DNS/IP policy and origin binding in Rust immediately before each request. The current hostname syntax checks are not a complete DNS/IP or SSRF defense.
-- Bind the transaction to the native WebView handle/profile and the integration record's monotonically increasing version.
-- Any integration edit increments the version and invalidates pending transactions created against the previous version.
+- Bind the pending transaction to the originating WebView label, origin-derived profile key and the integration record's ID, version, normalized Origin, and exact endpoint strings.
+- Re-resolve the current Rust-owned registry record on observed callback navigation and again when consuming the deep link. Any edit/delete invalidates the pending transaction.
+- The current profile binding is a native label/profile-key check. It is not proof that every platform provides isolated storage; actual cookie-store installation must still pin and test the real native WebView data store.
 
 ## Cookie scope and profile isolation rules
 
@@ -113,12 +114,14 @@ The desktop prototype no longer treats React localStorage as the source of truth
 - Storage: the Tauri application config directory, in `site-integrations.json`.
 - The frontend passes only the fields being registered and receives the resulting public configuration records. It does not supply a WebView label, cookie domain, redirect target, or arbitrary runtime transaction identifier.
 - Rust re-parses and normalizes every record when loading it, and re-validates every save. Corrupt, oversized, malformed, or over-limit registries fail closed rather than being silently overwritten.
-- Each record has a monotonically increasing `version`; editing the endpoints increments it. Pending transactions must capture this version and reject redemption if the current record version differs.
+- Each record has a monotonically increasing `version`; editing the endpoints increments it. Pending transactions capture the version and reject callback/handoff consumption if the current record version differs.
 - Current validation requires HTTPS, no URL credentials/query/fragment, public-looking DNS hostnames (no IP literals or local/reserved suffixes), a non-root exchange path, and a same-origin non-root bootstrap path.
 - The registry is capped at 100 records and 256 KiB. Writes use a completed temporary file and replacement/rollback handling for Windows.
 
-This is a trust-boundary improvement, not a complete SSRF defense. DNS resolution, rebinding, address pinning, redirect policy, TLS validation, request timeouts, response bounds, and endpoint re-validation at request time remain mandatory before native network redemption is enabled. The registry also does not yet bind approved integration versions to pending authorization transactions; that binding must be added before ticket redemption.
+This is a trust-boundary improvement, not a complete SSRF defense. DNS resolution, rebinding, address pinning, redirect policy, TLS validation, request timeouts, response bounds, and endpoint re-validation at request time remain mandatory before native network redemption is enabled.
 
-### Implementation note — origin lookup groundwork
+### Implementation note — pending transaction binding (implemented baseline)
 
-Rust now exposes an internal `find_site_integration_by_origin` lookup that normalizes an HTTPS origin and resolves it only from the Rust-owned registry. It rejects non-origin URLs and applies the registry's existing host validation. This helper is groundwork only: the current `PendingBrowserOAuth` flow does **not yet** capture or revalidate integration ID/version, and ticket redemption remains disabled. The next implementation step is to make transaction creation, callback consumption and deep-link consumption use this lookup and pin the returned record version plus the originating WebView profile.
+Rust now exposes an internal `find_site_integration_by_origin` lookup that normalizes an HTTPS origin and resolves it only from the Rust-owned registry. Pending OAuth transactions now capture the resolved integration ID/version, normalized Origin, exact exchange/bootstrap endpoint strings, and an origin-derived WebView profile key plus the originating WebView label. Callback observation and deep-link consumption re-resolve the current registry record and invalidate the transaction if the record was edited or deleted. The deep-link receiver still discards the opaque ticket; no native HTTP redemption or cookie installation is enabled.
+
+The pending transaction remains process-memory-only. The label/profile-key binding is groundwork for pinning the actual native WebView handle and data store; it does not establish platform storage isolation by itself. The website-issued one-time handoff ticket remains authoritative when authorization completes in an external browser or genuine WeChat client, so local observation of the website callback is not required.
