@@ -43,6 +43,24 @@ Relevant API references:
 - WKHTTPCookieStore: https://developer.apple.com/documentation/webkit/wkhttpcookiestore
 - Android CookieManager: https://developer.android.com/reference/android/webkit/CookieManager
 
+## Additional platform documentation findings (2026-12-06)
+
+The platform documentation narrows the host-only question, but does not eliminate the need for runtime tests:
+
+- Microsoft documents that WebView2 cookie Domain values such as `.bing.com`, `bing.com`, and `www.bing.com` are treated as different domain values. The API exposes Domain but no host-only setter/property. `AddOrUpdateCookie` fails if Domain is not specified. References:
+  - https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2cookie
+  - https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2cookiemanager
+- Apple documents that an `HTTPCookie.domain` value without a leading dot is sent only to the exact host, while a leading dot permits other hosts in that domain. WKHTTPCookieStore is the cookie store associated with a particular WKWebView's WKWebsiteDataStore. References:
+  - https://developer.apple.com/documentation/foundation/httpcookie/domain
+  - https://developer.apple.com/documentation/webkit/wkhttpcookiestore
+
+Potential adapter mapping to validate:
+- Windows: create the cookie with the exact registered host (no leading dot), then verify the browser sends it to that host and does not send it to any child or parent host. WebView2 does not expose a separate IsHostOnly bit, so a source-level property readback is insufficient.
+- macOS: create the NSHTTPCookie with the exact host and no leading dot, then verify exact-host-only behavior through WKHTTPCookieStore and actual HTTP requests. Do not pass an empty Domain.
+- Both platforms: use the original site's isolated WebView profile/data store. WebView2 explicitly scopes cookie changes to the profile, so sharing a profile across sites would violate the isolation requirement.
+
+Do not mark either adapter production-ready based only on these API descriptions. Required runtime test matrix remains: exact host receives cookie; parent and child sibling hosts do not; secure/HttpOnly/SameSite/path/max-age survive; profile B cannot observe profile A; delete/rollback succeeds. Until these pass on supported OS versions, the production coordinator must remain disconnected and must not emit `session_established`.
+
 ## Required native flow
 
 1. The user starts authorization from a known GamePilot site workspace.
