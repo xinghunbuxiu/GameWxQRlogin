@@ -83,9 +83,24 @@ export default function BrowserPanel() {
       };
       setMessage(messages[payload.status] ?? "检测到 OAuth 回调，但校验未通过。");
     });
-    attach<{ label: string; url: string }>("gamepilot://browser-external-link", payload => {
+    attach<{ label: string; requestId: string; url: string }>("gamepilot://browser-external-link", payload => {
       if (!siteWindowLabels.includes(payload.label)) return;
-      handleExternalLink(payload.url);
+      const target = classifyNavigation(payload.url);
+      if (target.kind !== "external") {
+        setMessage("外部链接类型无效，已拦截。");
+        return;
+      }
+      const scheme = new URL(target.url).protocol.replace(/:$/, "");
+      if (!window.confirm(`网页请求调用系统应用（${scheme}）。\\n是否继续？`)) {
+        setMessage("已取消外部应用跳转。");
+        return;
+      }
+      void invoke<string>("open_browser_popup_request", {
+        sourceLabel: payload.label,
+        requestId: payload.requestId,
+      }).then(result => {
+        setMessage(result === "external" ? "已请求系统应用打开外部链接。" : "外部链接请求已处理。");
+      }).catch(error => setMessage("外部应用打开失败：" + String(error)));
     });
     attach<{ label: string; requestId: string; url: string }>("gamepilot://browser-popup-request", payload => {
       if (!siteWindowLabels.includes(payload.label)) return;
