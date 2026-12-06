@@ -1203,13 +1203,13 @@ mod tests {
         let authorization = url::Url::parse(
             "https://identity.example.test/authorize?client_id=client-a&response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback%3Ftenant%3D1&state=state-123"
         ).unwrap();
-        assert_eq!(inspect_browser_oauth_navigation(label, &authorization, resolve_test_integration), Some("authorization_started"));
+        assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
 
         let callback = url::Url::parse(
             "https://app.example.test/callback?tenant=1&state=state-123&code=one-time-code"
         ).unwrap();
-        assert_eq!(inspect_browser_oauth_navigation(label, &callback, resolve_test_integration), Some("validated"));
-        assert_eq!(inspect_browser_oauth_navigation(label, &callback, resolve_test_integration), None);
+        assert_eq!(inspect_browser_oauth_navigation(&label, &callback, resolve_test_integration), Some("validated"));
+        assert_eq!(inspect_browser_oauth_navigation(&label, &callback, resolve_test_integration), None);
     }
 
     #[test]
@@ -1218,13 +1218,13 @@ mod tests {
         let authorization = url::Url::parse(
             "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=expected-state"
         ).unwrap();
-        assert_eq!(inspect_browser_oauth_navigation(label, &authorization, resolve_test_integration), Some("authorization_started"));
+        assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
 
         let callback = url::Url::parse(
             "https://app.example.test/callback?state=attacker-state&code=one-time-code"
         ).unwrap();
-        assert_eq!(inspect_browser_oauth_navigation(label, &callback, resolve_test_integration), Some("state_mismatch"));
-        assert_eq!(inspect_browser_oauth_navigation(label, &callback, resolve_test_integration), None);
+        assert_eq!(inspect_browser_oauth_navigation(&label, &callback, resolve_test_integration), Some("state_mismatch"));
+        assert_eq!(inspect_browser_oauth_navigation(&label, &callback, resolve_test_integration), None);
     }
 
     #[test]
@@ -1233,7 +1233,7 @@ mod tests {
         let authorization = url::Url::parse(
             "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=deep-link-state"
         ).unwrap();
-        assert_eq!(inspect_browser_oauth_navigation(label, &authorization, resolve_test_integration), Some("authorization_started"));
+        assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
 
         let callback = url::Url::parse(
             "gamepilot://oauth/return?state=deep-link-state&handoff=0123456789abcdef0123456789abcdef"
@@ -1248,7 +1248,7 @@ mod tests {
         let authorization = url::Url::parse(
             "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=deep-link-reject-state"
         ).unwrap();
-        assert_eq!(inspect_browser_oauth_navigation(label, &authorization, resolve_test_integration), Some("authorization_started"));
+        assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
 
         let code_callback = url::Url::parse(
             "gamepilot://oauth/return?state=deep-link-reject-state&handoff=0123456789abcdef0123456789abcdef&code=must-not-accept"
@@ -1264,6 +1264,71 @@ mod tests {
             "gamepilot://other/return?state=deep-link-reject-state&handoff=0123456789abcdef0123456789abcdef"
         ).unwrap();
         assert_eq!(super::consume_gamepilot_oauth_handoff(&wrong_target, resolve_test_integration), None);
+    }
+
+    #[test]
+    fn rejects_oauth_start_from_a_webview_profile_for_another_origin() {
+        let wrong_profile = super::browser_window_label(&super::browser_profile_id("https://other.example.test"));
+        let authorization = url::Url::parse(
+            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=wrong-profile-state"
+        ).unwrap();
+        assert_eq!(inspect_browser_oauth_navigation(&wrong_profile, &authorization, resolve_test_integration), None);
+    }
+
+    #[test]
+    fn invalidates_pending_oauth_when_integration_version_changes() {
+        let label = super::browser_window_label(&super::browser_profile_id("https://app.example.test"));
+        let authorization = url::Url::parse(
+            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=version-bound-state"
+        ).unwrap();
+        assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
+
+        let callback = url::Url::parse(
+            "https://app.example.test/callback?state=version-bound-state&code=one-time-code"
+        ).unwrap();
+        let changed_version = |origin: &str| {
+            let mut integration = test_site_integration(origin);
+            integration.version = 2;
+            Some(integration)
+        };
+        assert_eq!(inspect_browser_oauth_navigation(&label, &callback, changed_version), Some("integration_changed"));
+        assert_eq!(inspect_browser_oauth_navigation(&label, &callback, resolve_test_integration), None);
+    }
+
+    #[test]
+    fn invalidates_pending_oauth_when_integration_is_deleted() {
+        let label = super::browser_window_label(&super::browser_profile_id("https://app.example.test"));
+        let authorization = url::Url::parse(
+            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=deleted-integration-state"
+        ).unwrap();
+        assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
+
+        let callback = url::Url::parse(
+            "https://app.example.test/callback?state=deleted-integration-state&code=one-time-code"
+        ).unwrap();
+        assert_eq!(inspect_browser_oauth_navigation(&label, &callback, |_| None), Some("integration_changed"));
+    }
+
+    #[test]
+    fn deep_link_revalidates_integration_version_before_handoff_acceptance() {
+        let label = super::browser_window_label(&super::browser_profile_id("https://app.example.test"));
+        let authorization = url::Url::parse(
+            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=deep-link-version-state"
+        ).unwrap();
+        assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
+
+        let handoff = url::Url::parse(
+            "gamepilot://oauth/return?state=deep-link-version-state&handoff=0123456789abcdef0123456789abcdef"
+        ).unwrap();
+        let changed_version = |origin: &str| {
+            let mut integration = test_site_integration(origin);
+            integration.version = 2;
+            Some(integration)
+        };
+        assert_eq!(
+            super::consume_gamepilot_oauth_handoff(&handoff, changed_version),
+            Some((label, "integration_changed"))
+        );
     }
 
     #[test]
@@ -1290,7 +1355,7 @@ mod tests {
         let authorization = url::Url::parse(
             "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=unknown-query-state"
         ).unwrap();
-        assert_eq!(inspect_browser_oauth_navigation(label, &authorization, resolve_test_integration), Some("authorization_started"));
+        assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
 
         let unknown = url::Url::parse(
             "gamepilot://oauth/return?state=unknown-query-state&handoff=0123456789abcdef0123456789abcdef&extra=1"
@@ -1301,7 +1366,7 @@ mod tests {
             "gamepilot://oauth/return?state=unknown-query-state&handoff=0123456789abcdef0123456789abcdef&handoff=abcdef0123456789abcdef0123456789"
         ).unwrap();
         assert_eq!(super::consume_gamepilot_oauth_handoff(&duplicate_handoff, resolve_test_integration), None);
-        super::clear_browser_oauth(label);
+        super::clear_browser_oauth(&label);
     }
 
     #[test]
@@ -1310,7 +1375,7 @@ mod tests {
         let authorization = url::Url::parse(
             "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcallback&state=ticket-bounds-state"
         ).unwrap();
-        assert_eq!(inspect_browser_oauth_navigation(label, &authorization, resolve_test_integration), Some("authorization_started"));
+        assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
 
         let empty_ticket = url::Url::parse(
             "gamepilot://oauth/return?state=ticket-bounds-state&handoff="
@@ -1327,7 +1392,7 @@ mod tests {
             "gamepilot://oauth/return?state=ticket-bounds-state&handoff=0123456789abcdef0123456789abcdef#fragment"
         ).unwrap();
         assert_eq!(super::consume_gamepilot_oauth_handoff(&fragment, resolve_test_integration), None);
-        super::clear_browser_oauth(label);
+        super::clear_browser_oauth(&label);
     }
 
     #[test]
