@@ -96,6 +96,18 @@ const server = createServer(async (req, res) => {
     return;
   }
 
+  const screenshotMatch = url.pathname.match(/^\/v1\/sessions\/([0-9a-f-]{36})\/screenshot$/i);
+  if (req.method === "GET" && screenshotMatch) {
+    try {
+      const screenshot = await manager.screenshot(screenshotMatch[1]!);
+      sendImage(res, 200, screenshot);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "screenshot failed";
+      send(res, message === "session not found" ? 404 : 500, { error: message });
+    }
+    return;
+  }
+
   const actionMatch = url.pathname.match(/^\/v1\/sessions\/([0-9a-f-]{36})\/actions$/i);
   if (req.method === "POST" && actionMatch) {
     try {
