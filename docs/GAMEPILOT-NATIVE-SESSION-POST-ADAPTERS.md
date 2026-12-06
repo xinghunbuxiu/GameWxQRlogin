@@ -273,3 +273,16 @@ This makes an Apple adapter using the exact host without a leading dot a **docum
 Windows remains unresolved: WebView2 exposes a Domain property and CreateCookie requires a domain value, but the documented API surface does not expose a separate host-only flag. Its documentation distinguishes values such as .bing.com, bing.com, and www.bing.com; this is not sufficient evidence that a cookie created for app.example.com cannot be sent to sub.app.example.com. Do not enable Windows installation until a real WebView2 runtime test proves exact-host-only transmission, or a lower-level supported API is identified.
 
 **Updated decision:** macOS may proceed to a narrowly scoped native adapter prototype with runtime scope tests; Windows remains blocked pending proof. Neither platform is production-ready, and the production redemption coordinator remains disconnected. The prior blanket warning against setting domain(expected_host) applies to using the generic Wry path as an assumed cross-platform fix; it does not prohibit testing Apple's documented no-leading-dot exact-host mapping in a dedicated Apple adapter.
+
+
+### macOS exact-host cookie adapter prototype (2026-12-06)
+
+A platform-gated prototype now exists in `desktop/src-tauri/src/native_cookie_macos.rs` and is registered only for `target_os = "macos"`:
+
+- It accepts only `ValidatedSessionCookie` records and a normalized HTTPS Origin.
+- It rejects cookies whose `host_only` flag is false, whose host differs from the exact Origin host, or whose path/lifetime is invalid.
+- It constructs the Tauri cookie with the exact host string and no leading dot, plus Secure, HttpOnly, SameSite, Path and Max-Age, then calls `set_cookie` on the exact `WebviewWindow` supplied by the caller.
+- If an installation in the batch fails, it attempts to delete cookies installed earlier in that batch. It does not enumerate, export or clear unrelated cookies.
+- Unit tests cover exact-host mapping, host mismatch, host-only flag and required cookie attributes.
+
+This is an **unwired prototype**, not a production adapter: no production command or OAuth coordinator calls it; no `session_established` event can be emitted from it. The current tests validate Rust-side mapping only. Required macOS runtime tests remain outstanding: verify the actual WKHTTPCookieStore sends the cookie to the exact host but not sibling/parent hosts, confirm HttpOnly/Secure/SameSite/Path/Max-Age on real HTTP requests, verify separate `profile_identifier` stores remain isolated, and exercise rollback after a partial installation failure. Do not enable the production flow until those tests pass on supported macOS versions.
