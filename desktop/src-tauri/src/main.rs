@@ -234,7 +234,21 @@ struct PendingBrowserOAuth {
     session_bootstrap_endpoint: String,
     profile_id: [u8; 16],
     callback_seen: bool,
+    handoff_ticket: Option<String>,
+    handoff_received_at: Option<Instant>,
     created_at: Instant,
+}
+
+struct PendingHandoffRedemption {
+    label: String,
+    state: String,
+    ticket: String,
+    integration_id: String,
+    integration_version: u64,
+    origin: String,
+    exchange_endpoint: String,
+    session_bootstrap_endpoint: String,
+    profile_id: [u8; 16],
 }
 
 static PENDING_BROWSER_OAUTH: OnceLock<Mutex<HashMap<String, PendingBrowserOAuth>>> = OnceLock::new();
@@ -408,6 +422,8 @@ where
         session_bootstrap_endpoint: integration.session_bootstrap_endpoint,
         profile_id,
         callback_seen: false,
+        handoff_ticket: None,
+        handoff_received_at: None,
         created_at: Instant::now(),
     });
     Some("authorization_started")
@@ -415,6 +431,7 @@ where
 
 fn clear_browser_oauth(label: &str) {
     if let Ok(mut pending) = pending_browser_oauth().lock() {
+        // Removing the transaction drops any unredeemed ticket held in memory.
         pending.remove(label);
     }
 }
@@ -422,6 +439,7 @@ fn clear_browser_oauth(label: &str) {
 fn consume_pending_handoff<F>(
     pending: &mut HashMap<String, PendingBrowserOAuth>,
     state: &str,
+    ticket: &str,
     mut resolve_integration: F,
 ) -> Option<(String, &'static str)>
 where
@@ -441,23 +459,65 @@ where
         pending.remove(&label);
         return Some((label, "expired"));
     }
-    // The website may complete OAuth in the system browser or real WeChat client.
-    // The opaque, single-use website ticket is therefore authoritative; observing
-    // the callback in this WebView is useful but not a prerequisite.
-    let current = pending.remove(&label)?;
 
-    let Some(integration) = resolve_integration(&current.integration_origin) else {
+    let Some(integration) = resolve_integration(&candidate.integration_origin) else {
+        pending.remove(&label);
         return Some((label, "integration_changed"));
     };
-    if !pending_integration_matches(&current, &integration)
+    if !pending_integration_matches(candidate, &integration)
         || !browser_label_matches_origin(&label, &integration.origin)
     {
+        pending.remove(&label);
         return Some((label, "integration_changed"));
     }
 
-    // Ticket redemption remains disabled until native transport and cookie-store
-    // adapters enforce the complete network and session security contract.
+    // The opaque credential remains in this Rust-owned transaction. It is never
+    // included in Tauri events or exposed to React/WebView JavaScript.
+    let current = pending.get_mut(&label)?;
+    if current.handoff_ticket.is_some() {
+        return None;
+    }
+    current.handoff_ticket = Some(ticket.to_string());
+    current.handoff_received_at = Some(Instant::now());
     Some((label, "handoff_received"))
+}
+
+fn take_pending_handoff_redemption<F>(
+    pending: &mut HashMap<String, PendingBrowserOAuth>,
+    label: &str,
+    mut resolve_integration: F,
+) -> Option<PendingHandoffRedemption>
+where
+    F: FnMut(&str) -> Option<integration_registry::SiteIntegration>,
+{
+    let current = pending.get(label)?;
+    if current.created_at.elapsed() > Duration::from_secs(600)
+        || current.handoff_received_at?.elapsed() > Duration::from_secs(120)
+    {
+        pending.remove(label);
+        return None;
+    }
+
+    let integration = resolve_integration(&current.integration_origin)?;
+    if !pending_integration_matches(current, &integration)
+        || !browser_label_matches_origin(label, &integration.origin)
+    {
+        pending.remove(label);
+        return None;
+    }
+
+    let current = pending.remove(label)?;
+    Some(PendingHandoffRedemption {
+        label: label.to_string(),
+        state: current.state,
+        ticket: current.handoff_ticket?,
+        integration_id: current.integration_id,
+        integration_version: current.integration_version,
+        origin: current.integration_origin,
+        exchange_endpoint: current.exchange_endpoint,
+        session_bootstrap_endpoint: current.session_bootstrap_endpoint,
+        profile_id: current.profile_id,
+    })
 }
 
 /// Accepts only a website-issued, opaque handoff ticket. OAuth codes and tokens
@@ -488,7 +548,7 @@ where
     }
 
     let mut pending = pending_browser_oauth().lock().ok()?;
-    consume_pending_handoff(&mut pending, &state, resolve_integration)
+    consume_pending_handoff(&mut pending, &state, &handoff, resolve_integration)
 }
 
 fn handle_gamepilot_deep_link(app: &tauri::AppHandle, raw_url: &str) {
@@ -1271,6 +1331,27 @@ mod tests {
         ).unwrap();
         assert_eq!(inspect_browser_oauth_navigation(&label, &callback, resolve_test_integration), Some("state_mismatch"));
         assert_eq!(inspect_browser_oauth_navigation(&label, &callback, resolve_test_integration), None);
+    }
+
+    #[test]
+    fn handoff_ticket_stays_native_and_can_be_taken_only_once() {
+        let label = super::browser_window_label(&super::browser_profile_id("https://native-ticket.example.test"));
+        let authorization = url::Url::parse(
+            "https://identity.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fnative-ticket.example.test%2Fcallback&state=native-ticket-state"
+        ).unwrap();
+        assert_eq!(inspect_browser_oauth_navigation(&label, &authorization, resolve_test_integration), Some("authorization_started"));
+
+        let handoff = url::Url::parse(
+            "gamepilot://oauth/return?state=native-ticket-state&handoff=0123456789abcdef0123456789abcdef"
+        ).unwrap();
+        assert_eq!(super::consume_gamepilot_oauth_handoff(&handoff, resolve_test_integration), Some((label.clone(), "handoff_received")));
+
+        let mut pending = super::pending_browser_oauth().lock().unwrap();
+        let redemption = super::take_pending_handoff_redemption(&mut pending, &label, resolve_test_integration).unwrap();
+        assert_eq!(redemption.ticket, "0123456789abcdef0123456789abcdef");
+        assert_eq!(redemption.integration_id, "a".repeat(64));
+        assert_eq!(redemption.origin, "https://native-ticket.example.test");
+        assert!(super::take_pending_handoff_redemption(&mut pending, &label, resolve_test_integration).is_none());
     }
 
     #[test]
