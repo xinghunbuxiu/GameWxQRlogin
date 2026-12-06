@@ -1,0 +1,224 @@
+import { createServer } from "node:http";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+
+const host = process.env.GAMEPILOT_GATEWAY_HOST ?? "127.0.0.1";
+const port = Number(process.env.GAMEPILOT_GATEWAY_PORT ?? 4319);
+const workerUrl = (process.env.GAMEPILOT_WORKER_URL ?? "http://127.0.0.1:4318").replace(/\/$/, "");
+const workerToken = process.env.GAMEPILOT_WORKER_TOKEN ?? "";
+const adminPassword = process.env.GAMEPILOT_CONSOLE_PASSWORD ?? "";
+const cookieSecret = process.env.GAMEPILOT_COOKIE_SECRET ?? "";
+const secureCookie = process.env.GAMEPILOT_COOKIE_SECURE === "true";
+const cookieName = "gp_console";
+const sessionTtlMs = 8 * 60 * 60 * 1000;
+const maxBodyBytes = 8 * 1024;
+const ownedSessions = new Map();
+const activeAuthSessions = new Map();
+const screenshotLastCapture = new Map();
+const loginAttempts = new Map();
+
+function json(res, status, body, headers = {}) {
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", ...headers });
+  res.end(JSON.stringify(body));
+}
+function cookieHeader(value, maxAge) {
+  return `${cookieName}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secureCookie ? "; Secure" : ""}`;
+}
+function sign(value) { return createHmac("sha256", cookieSecret).update(value).digest("base64url"); }
+function makeCookie(user) {
+  const nonce = randomBytes(12).toString("hex");
+  const exp = Date.now() + sessionTtlMs;
+  activeAuthSessions.set(nonce, exp);
+  const payload = Buffer.from(JSON.stringify({ user, exp, nonce })).toString("base64url");
+  return `${payload}.${sign(payload)}`;
+}
+function decodeCookie(req) {
+  const raw = req.headers.cookie?.split(";").map(x => x.trim()).find(x => x.startsWith(cookieName + "="))?.slice(cookieName.length + 1);
+  if (!raw) return null;
+  const [payload, signature] = raw.split(".");
+  if (!payload || !signature) return null;
+  const expected = Buffer.from(sign(payload));
+  const actual = Buffer.from(signature);
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
+  try {
+    const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    if (typeof data.user !== "string" || typeof data.nonce !== "string" || data.exp <= Date.now()) return null;
+    if (activeAuthSessions.get(data.nonce) !== data.exp) return null;
+    return data;
+  } catch { return null; }
+}
+function readCookie(req) { return decodeCookie(req)?.user ?? null; }
+function sameOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return false;
+  try { return new URL(origin).host === req.headers.host; } catch { return false; }
+}
+async function bodyJson(req) {
+  let size = 0; const chunks = [];
+  for await (const chunk of req) {
+    const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += b.length;
+    if (size > maxBodyBytes) throw new Error("request body too large");
+    chunks.push(b);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+function userSession(req) { return readCookie(req); }
+function sessionIdFrom(path) {
+  const match = path.match(/^\/api\/gamepilot\/sessions\/([0-9a-f-]{36})(?:\/(events|actions|close|back|forward))?$/i);
+  return match ? { id: match[1], suffix: match[2] ?? "" } : null;
+}
+async function callWorker(path, method, body) {
+  const response = await fetch(workerUrl + path, {
+    method,
+    headers: { authorization: `Bearer ${workerToken}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    signal: AbortSignal.timeout(35_000)
+  });
+  const data = await response.json().catch(() => ({ error: "invalid worker response" }));
+  return { status: response.status, data };
+}
+async function callWorkerImage(path) {
+  const response = await fetch(workerUrl + path, {
+    method: "GET",
+    headers: { authorization: `Bearer ${workerToken}` },
+    signal: AbortSignal.timeout(10_000)
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({ error: "worker screenshot failed" }));
+    return { status: response.status, data };
+  }
+  return { status: response.status, data: Buffer.from(await response.arrayBuffer()), contentType: response.headers.get("content-type") ?? "image/jpeg" };
+}
+function loginAllowed(ip) {
+  const record = loginAttempts.get(ip);
+  return !record || record.count < 8 || Date.now() - record.startedAt > 10 * 60 * 1000;
+}
+function recordLoginFailure(ip) {
+  const now = Date.now(); const old = loginAttempts.get(ip);
+  if (!old || now - old.startedAt > 10 * 60 * 1000) loginAttempts.set(ip, { count: 1, startedAt: now });
+  else old.count++;
+}
+function equalSecret(a, b) {
+  const aa = Buffer.from(a); const bb = Buffer.from(b);
+  return aa.length === bb.length && aa.length > 0 && timingSafeEqual(aa, bb);
+}
+
+if (!adminPassword || !cookieSecret || !workerToken) {
+  process.stderr.write("Missing required env: GAMEPILOT_CONSOLE_PASSWORD, GAMEPILOT_COOKIE_SECRET, GAMEPILOT_WORKER_TOKEN\n");
+  process.exit(1);
+}
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+  if (req.method === "GET" && url.pathname === "/health") return json(res, 200, { ok: true, service: "gamepilot-console-gateway" });
+
+  if (req.method === "POST" && url.pathname === "/api/auth/login") {
+    if (!sameOrigin(req)) return json(res, 403, { error: "origin check failed" });
+    const ip = req.socket.remoteAddress ?? "unknown";
+    if (!loginAllowed(ip)) return json(res, 429, { error: "too many login attempts" });
+    try {
+      const body = await bodyJson(req);
+      if (!equalSecret(String(body.password ?? ""), adminPassword)) {
+        recordLoginFailure(ip);
+        return json(res, 401, { error: "invalid credentials" });
+      }
+      loginAttempts.delete(ip);
+      return json(res, 200, { authenticated: true }, { "set-cookie": cookieHeader(makeCookie("admin"), Math.floor(sessionTtlMs / 1000)) });
+    } catch (error) { return json(res, 400, { error: error.message }); }
+  }
+
+  const user = userSession(req);
+  if (req.method === "GET" && url.pathname === "/api/auth/me") return json(res, 200, { authenticated: !!user, user: user ?? null });
+  if (req.method === "POST" && url.pathname === "/api/auth/logout") {
+    if (!sameOrigin(req)) return json(res, 403, { error: "origin check failed" });
+    const current = decodeCookie(req);
+    if (current) activeAuthSessions.delete(current.nonce);
+    return json(res, 200, { authenticated: false }, { "set-cookie": cookieHeader("", 0) });
+  }
+  if (!user) return json(res, 401, { error: "authentication required" });
+  if (url.pathname.startsWith("/api/gamepilot/") && req.method !== "GET" && !sameOrigin(req)) return json(res, 403, { error: "origin check failed" });
+
+  if (req.method === "POST" && url.pathname === "/api/gamepilot/sessions") {
+    try {
+      const body = await bodyJson(req);
+      if (body.profile !== "android" && body.profile !== "iphone") return json(res, 400, { error: "invalid profile" });
+      const result = await callWorker("/v1/sessions", "POST", { profile: body.profile });
+      if (result.status >= 200 && result.status < 300 && result.data.session?.sessionId) {
+        const id = result.data.session.sessionId;
+        ownedSessions.set(id, { user, profile: body.profile, createdAt: result.data.session.createdAt });
+      }
+      return json(res, result.status, result.data);
+    } catch (error) { return json(res, 502, { error: error.message }); }
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/gamepilot/sessions") {
+    const sessions = [...ownedSessions.entries()].filter(([, value]) => value.user === user).map(([sessionId, value]) => ({ sessionId, ...value }));
+    return json(res, 200, { sessions });
+  }
+
+  const screenshotMatch = url.pathname.match(/^\/api\/gamepilot\/sessions\/([0-9a-f-]{36})\/screenshot$/i);
+  if (req.method === "GET" && screenshotMatch) {
+    const id = screenshotMatch[1];
+    const ownership = ownedSessions.get(id);
+    if (!ownership || ownership.user !== user) return json(res, 404, { error: "session not found" });
+    const lastCapture = screenshotLastCapture.get(id) ?? 0;
+    if (Date.now() - lastCapture < 700) return json(res, 429, { error: "screenshot rate limit exceeded" });
+    screenshotLastCapture.set(id, Date.now());
+    try {
+      const result = await callWorkerImage(`/v1/sessions/${id}/screenshot`);
+      if (Buffer.isBuffer(result.data)) {
+        res.writeHead(200, { "content-type": result.contentType, "cache-control": "no-store, no-cache, must-revalidate", "x-content-type-options": "nosniff", "content-length": result.data.length });
+        return res.end(result.data);
+      }
+      return json(res, result.status, result.data);
+    } catch (error) { return json(res, 502, { error: error.message }); }
+  }
+
+  const tabsMatch = url.pathname.match(/^\/api\/gamepilot\/sessions\/([0-9a-f-]{36})\/tabs$/i);
+  const tabMatch = url.pathname.match(/^\/api\/gamepilot\/sessions\/([0-9a-f-]{36})\/tabs\/([0-9a-f-]{36})\/(activate|close)$/i);
+  if (tabsMatch || tabMatch) {
+    const id = (tabsMatch ?? tabMatch)[1];
+    const ownership = ownedSessions.get(id);
+    if (!ownership || ownership.user !== user) return json(res, 404, { error: "session not found" });
+    try {
+      if (tabsMatch && req.method === "GET") { const result = await callWorker(`/v1/sessions/${id}/tabs`, "GET"); return json(res, result.status, result.data); }
+      if (tabsMatch && req.method === "POST") { const result = await callWorker(`/v1/sessions/${id}/tabs`, "POST"); return json(res, result.status, result.data); }
+      if (tabMatch && req.method === "POST") { const result = await callWorker(`/v1/sessions/${id}/tabs/${tabMatch[2]}/${tabMatch[3]}`, "POST"); return json(res, result.status, result.data); }
+    } catch (error) { return json(res, 502, { error: error.message }); }
+  }
+  const session = sessionIdFrom(url.pathname);
+  if (session) {
+    const ownership = ownedSessions.get(session.id);
+    if (!ownership || ownership.user !== user) return json(res, 404, { error: "session not found" });
+    try {
+      if (!session.suffix && req.method === "POST") {
+        const body = await bodyJson(req);
+        const result = await callWorker(`/v1/sessions/${session.id}`, "POST", body);
+        return json(res, result.status, result.data);
+      }
+      if ((session.suffix === "back" || session.suffix === "forward") && req.method === "POST") {
+        const result = await callWorker("/v1/sessions/" + session.id + "/" + session.suffix, "POST");
+        return json(res, result.status, result.data);
+      }
+      if (session.suffix === "events" && req.method === "GET") {
+        const result = await callWorker(`/v1/sessions/${session.id}/events`, "GET");
+        return json(res, result.status, result.data);
+      }
+      if (session.suffix === "actions" && req.method === "POST") {
+        const body = await bodyJson(req);
+        const result = await callWorker(`/v1/sessions/${session.id}/actions`, "POST", body);
+        return json(res, result.status, result.data);
+      }
+      if (session.suffix === "close" && req.method === "POST") {
+        const result = await callWorker(`/v1/sessions/${session.id}/close`, "POST");
+        if (result.status >= 200 && result.status < 300) { ownedSessions.delete(session.id); screenshotLastCapture.delete(session.id); }
+        return json(res, result.status, result.data);
+      }
+    } catch (error) { return json(res, 502, { error: error.message }); }
+  }
+  return json(res, 404, { error: "not found" });
+});
+
+server.listen(port, host, () => process.stdout.write(`GamePilot gateway listening on http://${host}:${port}\n`));
+process.once("SIGTERM", () => server.close());
+process.once("SIGINT", () => server.close());

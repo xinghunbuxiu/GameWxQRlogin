@@ -1,0 +1,66 @@
+name: GamePilot Cloud Worker CI
+
+on:
+  push:
+    branches:
+      - feature/gamepilot-playwright-cloud
+      - feature/gamepilot-playwright-cloud-v1
+    paths:
+      - "cloud/worker/**"
+      - "cloud/console/**"
+      - "cloud/gateway/**"
+      - ".github/workflows/gamepilot-cloud-worker-ci.yml"
+  pull_request:
+    paths:
+      - "cloud/worker/**"
+      - "cloud/console/**"
+      - "cloud/gateway/**"
+      - ".github/workflows/gamepilot-cloud-worker-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  worker-runtime-tests:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: cloud/worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cloud/worker/package.json
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm test
+
+  console-build:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: cloud/console
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cloud/console/package.json
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+
+  gateway-tests:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: cloud/gateway
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check src/index.mjs
+      - run: npm test

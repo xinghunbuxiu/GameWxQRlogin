@@ -1,0 +1,55 @@
+# GamePilot Playwright Worker (prototype)
+
+Phase A/B and an initial guarded-navigation spike.
+
+## Requirements
+
+- Node.js 22+
+- Install dependencies: `npm install`
+- Install browsers: `npx playwright install chromium webkit`
+- Set `GAMEPILOT_WORKER_TOKEN` to a long random secret.
+
+## Run
+
+```sh
+npm install
+npx playwright install chromium webkit
+GAMEPILOT_WORKER_TOKEN='replace-with-a-long-random-secret' npm run dev
+```
+
+The worker binds to loopback only and exposes:
+
+- `GET /health` — process health and Node version.
+- `POST /v1/sessions` — create a session with `{"profile":"android"}` or `{"profile":"iphone"}`.
+- `POST /v1/sessions/{uuid}/back` and `/forward` — traverse browser history on the active tab.
+- `GET /v1/sessions/{uuid}/tabs` — list tabs with sanitized URL, title and active state.
+- `POST /v1/sessions/{uuid}/tabs` — create a blank tab; `POST /v1/sessions/{uuid}/tabs/{tabId}/activate` and `/close` switch or close a tab. A session is limited to five tabs; the last tab cannot be closed.
+- Pages opened by website `window.open()` calls are registered as tabs automatically. All pages in one session share its isolated BrowserContext and request guard.
+- `POST /v1/sessions/{uuid}` — navigate using `{"url":"https://example.com/"}`.
+- `POST /v1/sessions/{uuid}/actions` — run one bounded action: `click`, `fill`, `type`, `scroll`, `wait`, `select`, `press`, `click_at`, `drag` or `wheel`. `wheel` accepts integer `deltaX`/`deltaY` values from -2000 to 2000 (not both zero); positive values scroll right/down and negative values scroll left/up. Example: `{"type":"click","selector":"button#continue"}`. Input actions use a `value` field; optional `timeoutMs` is clamped to 250–10000 ms. Selectors are CSS only, limited to 256 characters; values are limited to 2048 characters.
+- `GET /v1/sessions/{uuid}/events` — retrieve the bounded in-memory action timeline.
+- `GET /v1/sessions/{uuid}/screenshot` — capture the active page as a JPEG; requires the Worker bearer token and an existing session.
+- `POST /v1/sessions/{uuid}/close` — close the session and finalize its Trace.
+
+Android uses Playwright Chromium with the Pixel 7 descriptor. iPhone uses Playwright WebKit with the iPhone 13 descriptor. These are emulated browser contexts, not real devices or a real WeChat runtime.
+
+## Navigation restrictions
+
+- HTTPS only; URL credentials and non-standard ports are rejected.
+- Loopback, private, link-local, reserved and local hostnames are rejected.
+- DNS answers are checked and every HTTP(S) request/redirect/subresource is screened.
+- WebSockets are blocked in this prototype to prevent an unfiltered network path.
+- Downloads are disabled and service workers are blocked.
+- Navigation returns only a sanitized origin/path label; query strings and fragments are not copied into the timeline.
+- Each successful navigation stores a screenshot in the private session artifact directory.
+
+**Critical deployment requirement:** application DNS checks cannot completely prevent DNS rebinding/TOCTOU attacks. Before this worker is exposed to untrusted users or arbitrary public URLs, run it in a restricted container/VM behind an enforced outbound proxy/firewall that blocks private, loopback, link-local, metadata and reserved destinations at connection time. Also implement redirect/subresource egress enforcement at that network layer. Do not expose this prototype directly to the Internet.
+
+## Security and product limitations
+
+- Trace files and screenshots can contain page content or secrets. They remain private local artifacts and are not downloadable through the API.
+- There is no public worker listener, WebSocket control channel, WebRTC video stream, persistent database, multi-worker scheduler or notification adapter. The console currently polls authenticated JPEG screenshots at 1.5-second intervals.
+- BrowserContext isolation is not a sandbox against browser exploits. Use an unprivileged OS account, container/VM isolation and resource limits.
+- The in-memory session registry is prototype-only and does not survive worker restarts.
+- Arbitrary client-side JavaScript, shell commands and Playwright source are not accepted. Action events record the action type and outcome only; selectors and input values are not written to the timeline.
+- This worker is not production-ready.

@@ -1,0 +1,80 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+
+async function freePort() {
+  const server = createServer();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const port = server.address().port;
+  await new Promise(resolve => server.close(resolve));
+  return port;
+}
+async function waitFor(url, child) {
+  for (let i = 0; i < 80; i++) {
+    if (child.exitCode !== null) throw new Error("gateway exited before health check");
+    try { const r = await fetch(url); if (r.ok) return; } catch {}
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  throw new Error("gateway health check timed out");
+}
+
+test("gateway authenticates users, proxies owned sessions and protects Worker token", async t => {
+  const workerPort = await freePort();
+  const gatewayPort = await freePort();
+  const workerSessions = new Set();
+  const worker = createServer(async (req, res) => {
+    assert.equal(req.headers.authorization, "Bearer worker-secret");
+    const url = new URL(req.url, "http://worker");
+    res.setHeader("content-type", "application/json");
+    if (req.method === "POST" && url.pathname === "/v1/sessions") {
+      const body = await new Promise(resolve => { let s = ""; req.on("data", c => s += c); req.on("end", () => resolve(JSON.parse(s))); });
+      const sessionId = "123e4567-e89b-42d3-a456-426614174000";
+      workerSessions.add(sessionId);
+      res.writeHead(201).end(JSON.stringify({ session: { sessionId, profile: body.profile, createdAt: "2026-01-01T00:00:00.000Z" } }));
+      return;
+    }
+    if (url.pathname.endsWith("/events")) { res.end(JSON.stringify({ events: [] })); return; }
+    if (url.pathname.endsWith("/screenshot")) { res.setHeader("content-type", "image/jpeg"); res.end(Buffer.from([0xff, 0xd8, 0xff, 0xd9])); return; }
+    if (url.pathname.endsWith("/close")) { res.end(JSON.stringify({ closed: true })); return; }
+    res.end(JSON.stringify({ event: { outcome: "success" } }));
+  });
+  worker.listen(workerPort, "127.0.0.1");
+  await once(worker, "listening");
+  const gateway = spawn(process.execPath, ["src/index.mjs"], {
+    cwd: new URL("..", import.meta.url),
+    env: { ...process.env, GAMEPILOT_GATEWAY_PORT: String(gatewayPort), GAMEPILOT_WORKER_URL: `http://127.0.0.1:${workerPort}`, GAMEPILOT_WORKER_TOKEN: "worker-secret", GAMEPILOT_CONSOLE_PASSWORD: "admin-password", GAMEPILOT_COOKIE_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef" },
+    stdio: "ignore"
+  });
+  t.after(async () => { gateway.kill("SIGTERM"); worker.close(); });
+  const base = `http://127.0.0.1:${gatewayPort}`;
+  await waitFor(base + "/health", gateway);
+  const origin = base;
+  const unauth = await fetch(base + "/api/gamepilot/sessions");
+  assert.equal(unauth.status, 401);
+  const badLogin = await fetch(base + "/api/auth/login", { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ password: "wrong" }) });
+  assert.equal(badLogin.status, 401);
+  const login = await fetch(base + "/api/auth/login", { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ password: "admin-password" }) });
+  assert.equal(login.status, 200);
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const headers = { cookie, origin, "content-type": "application/json" };
+  const created = await fetch(base + "/api/gamepilot/sessions", { method: "POST", headers, body: JSON.stringify({ profile: "android" }) });
+  assert.equal(created.status, 201);
+  assert.equal((await created.json()).session.profile, "android");
+  const screenshot = await fetch(base + "/api/gamepilot/sessions/123e4567-e89b-42d3-a456-426614174000/screenshot", { headers });
+  assert.equal(screenshot.status, 200);
+  assert.equal(screenshot.headers.get("content-type"), "image/jpeg");
+  const throttledScreenshot = await fetch(base + "/api/gamepilot/sessions/123e4567-e89b-42d3-a456-426614174000/screenshot", { headers });
+  assert.equal(throttledScreenshot.status, 429);
+  const events = await fetch(base + "/api/gamepilot/sessions/123e4567-e89b-42d3-a456-426614174000/events", { headers });
+  assert.equal(events.status, 200);
+  const closed = await fetch(base + "/api/gamepilot/sessions/123e4567-e89b-42d3-a456-426614174000/close", { method: "POST", headers });
+  assert.equal(closed.status, 200);
+  assert.equal(workerSessions.size, 1);
+  const logout = await fetch(base + "/api/auth/logout", { method: "POST", headers });
+  assert.equal(logout.status, 200);
+  const afterLogout = await fetch(base + "/api/gamepilot/sessions", { headers: { cookie } });
+  assert.equal(afterLogout.status, 401);
+});
