@@ -37,6 +37,32 @@ fn pending_browser_popups() -> &'static Mutex<HashMap<String, PendingBrowserPopu
     PENDING_BROWSER_POPUPS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+fn store_pending_browser_popup(
+    source_label: &str,
+    origin: &str,
+    target: &url::Url,
+) -> Option<String> {
+    if !matches!(target.scheme(), "http" | "https" | "mailto" | "tel" | "weixin") {
+        return None;
+    }
+    let mut pending = pending_browser_popups().lock().ok()?;
+    pending.retain(|_, item| item.created_at.elapsed() <= Duration::from_secs(60));
+    if pending.len() >= 64 {
+        return None;
+    }
+    let request_id = format!(
+        "popup-request-{}",
+        NEXT_BROWSER_POPUP_REQUEST_ID.fetch_add(1, Ordering::Relaxed)
+    );
+    pending.insert(request_id.clone(), PendingBrowserPopup {
+        source_label: source_label.to_string(),
+        origin: origin.to_string(),
+        target: target.clone(),
+        created_at: Instant::now(),
+    });
+    Some(request_id)
+}
+
 fn take_pending_browser_popup(
     pending: &mut HashMap<String, PendingBrowserPopup>,
     source_label: &str,
@@ -663,31 +689,19 @@ fn browser_window_builder<'a>(
             let event_label = label.to_string();
             let event_origin = origin.to_string();
             move |popup_url, _features| {
-                // Keep the complete target URL (including OAuth parameters) in
-                // native memory. Frontend receives only a redacted preview and
-                // a one-shot request handle; it never receives authorization codes.
-                if matches!(popup_url.scheme(), "http" | "https" | "mailto" | "tel" | "weixin") {
-                    let request_id = format!(
-                        "popup-request-{}",
-                        NEXT_BROWSER_POPUP_REQUEST_ID.fetch_add(1, Ordering::Relaxed)
+                // Keep complete URLs native-only; expose a redacted preview and
+                // a short-lived one-shot handle to the frontend.
+                if let Some(request_id) = store_pending_browser_popup(
+                    &event_label, &event_origin, &popup_url
+                ) {
+                    let _ = event_app.emit(
+                        "gamepilot://browser-popup-request",
+                        serde_json::json!({
+                            "label": event_label.clone(),
+                            "requestId": request_id,
+                            "url": sanitize_browser_event_url(&popup_url)
+                        }),
                     );
-                    if let Ok(mut pending) = pending_browser_popups().lock() {
-                        pending.retain(|_, item| item.created_at.elapsed() <= Duration::from_secs(60));
-                        pending.insert(request_id.clone(), PendingBrowserPopup {
-                            source_label: event_label.clone(),
-                            origin: event_origin.clone(),
-                            target: popup_url.clone(),
-                            created_at: Instant::now(),
-                        });
-                        let _ = event_app.emit(
-                            "gamepilot://browser-popup-request",
-                            serde_json::json!({
-                                "label": event_label.clone(),
-                                "requestId": request_id,
-                                "url": sanitize_browser_event_url(&popup_url)
-                            }),
-                        );
-                    }
                 }
                 tauri::webview::NewWindowResponse::Deny
             }
@@ -695,6 +709,7 @@ fn browser_window_builder<'a>(
         .on_navigation({
             let event_app = app.clone();
             let event_label = label.to_string();
+            let event_origin = origin.to_string();
             move |target| {
                 if target.scheme() == "http" || target.scheme() == "https" {
                     if let Some(status) = inspect_browser_oauth_navigation(&event_label, target, |origin| {
@@ -712,13 +727,18 @@ fn browser_window_builder<'a>(
                     }
                     true
                 } else {
-                    let _ = event_app.emit(
-                        "gamepilot://browser-external-link",
-                        serde_json::json!({
-                            "label": event_label.clone(),
-                            "url": target.as_str()
-                        }),
-                    );
+                    if let Some(request_id) = store_pending_browser_popup(
+                        &event_label, &event_origin, target
+                    ) {
+                        let _ = event_app.emit(
+                            "gamepilot://browser-external-link",
+                            serde_json::json!({
+                                "label": event_label.clone(),
+                                "requestId": request_id,
+                                "url": sanitize_browser_event_url(target)
+                            }),
+                        );
+                    }
                     false
                 }
             }
