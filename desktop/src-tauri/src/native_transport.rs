@@ -136,6 +136,7 @@ async fn read_bounded_response(mut response: Response, limit: usize) -> Result<(
             Ok(None) => break,
             Err(_) => {
                 body.fill(0);
+                body.clear();
                 return Err("读取 HTTPS 响应失败。".to_string());
             }
         };
