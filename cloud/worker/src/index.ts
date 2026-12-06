@@ -96,6 +96,18 @@ const server = createServer(async (req, res) => {
     return;
   }
 
+  const historyMatch = url.pathname.match(/^\/v1\/sessions\/([0-9a-f-]{36})\/(back|forward)$/i);
+  if (req.method === "POST" && historyMatch) {
+    try {
+      const event = await manager.traverseHistory(historyMatch[1]!, historyMatch[2] as "back" | "forward");
+      send(res, event.outcome === "success" ? 200 : 409, { event });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "history navigation failed";
+      send(res, message === "session not found" ? 404 : 400, { error: message });
+    }
+    return;
+  }
+
   const screenshotMatch = url.pathname.match(/^\/v1\/sessions\/([0-9a-f-]{36})\/screenshot$/i);
   if (req.method === "GET" && screenshotMatch) {
     try {
