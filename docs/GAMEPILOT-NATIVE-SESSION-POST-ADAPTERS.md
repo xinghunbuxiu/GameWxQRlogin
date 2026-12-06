@@ -200,3 +200,11 @@ The closed v1 request/response contract is documented in `docs/GAMEPILOT-WEBSITE
 - A second handoff for the same transaction is rejected. A native-only take operation atomically removes the transaction and returns the ticket plus the pinned integration ID/version, origin, exchange/bootstrap endpoints, profile ID, and state for the future Exchange request.
 - The take operation rejects transactions older than 10 minutes, handoffs older than 120 seconds, missing/changed integrations, and mismatched browser labels. Existing `clear_browser_oauth` paths drop an unredeemed ticket when the transaction is cancelled or its browser window is closed.
 - A unit test exercises the handoff, private native retrieval, and one-shot consumption. This is still not an Exchange network call: the take operation has no production redemption consumer yet, and `handoff_received` remains distinct from `session_established`.
+
+
+### Strict Ticket Exchange transport (2026-12-06)
+
+- `native_transport::post_json_exchange` now enforces exactly HTTP 200, `Content-Type: application/json` with UTF-8 or no charset parameter, and zero `Set-Cookie` headers. It continues to use the existing DNS-pinned, HTTPS-only, redirect-free, bounded transport.
+- `native_session::exchange_handoff_ticket` serializes the closed v1 request, invokes that strict transport, parses the closed `ExchangeResponse` schema (`deny_unknown_fields`), and validates protocol version, audience, exact origin, constant-time state match, challenge syntax, and the 120-second maximum expiry. It performs no retry and installs no cookies.
+- Unit coverage was added for strict response metadata (wrong status, missing/wrong content type, unsupported charset, and unexpected cookies).
+- Important boundary: this is a native callable Exchange implementation, not yet wired to a production handoff consumer. The native transaction still must be consumed by a coordinator that can continue through Bootstrap, platform cookie installation, and server-backed verification as one failure-cleaned flow. Do not emit `session_established` from the Exchange result.
