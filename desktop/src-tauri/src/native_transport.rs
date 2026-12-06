@@ -15,6 +15,29 @@ pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(12);
 pub const MAX_REQUEST_BODY_BYTES: usize = 16 * 1024;
 pub const MAX_RESPONSE_BODY_BYTES: usize = 16 * 1024;
 
+fn is_canonical_public_dns_host(host: &str) -> bool {
+    if host.is_empty()
+        || host.len() > 253
+        || !host.is_ascii()
+        || host.ends_with('.')
+        || host.parse::<IpAddr>().is_ok()
+        || ["localhost", "local", "internal", "home", "lan", "test", "invalid", "example"]
+            .iter()
+            .any(|suffix| host == *suffix || host.ends_with(&format!(".{suffix}")))
+    {
+        return false;
+    }
+
+    let labels: Vec<&str> = host.split('.').collect();
+    labels.len() >= 2 && labels.iter().all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    })
+}
+
 fn validate_https_endpoint(endpoint: &str) -> Result<(Url, String, u16), String> {
     let url = Url::parse(endpoint).map_err(|_| "HTTPS endpoint URL 无效。".to_string())?;
     if url.scheme() != "https"
@@ -30,12 +53,8 @@ fn validate_https_endpoint(endpoint: &str) -> Result<(Url, String, u16), String>
         .host_str()
         .ok_or_else(|| "HTTPS endpoint 缺少 Host。".to_string())?
         .to_ascii_lowercase();
-    if host.is_empty()
-        || host.parse::<IpAddr>().is_ok()
-        || host.ends_with('.')
-        || !host.is_ascii()
-    {
-        return Err("HTTPS endpoint 必须使用规范 DNS 域名，不能使用 IP literal。".to_string());
+    if !is_canonical_public_dns_host(&host) {
+        return Err("HTTPS endpoint 必须使用规范公开 DNS 域名，不能使用 IP literal 或本机/保留域名。".to_string());
     }
 
     let port = url.port_or_known_default().ok_or_else(|| "HTTPS endpoint 端口无效。".to_string())?;
@@ -155,6 +174,9 @@ mod tests {
             "https://127.0.0.1/v1/exchange",
             "https://[2606:4700:4700::1111]/v1/exchange",
             "https://api.example.com./v1/exchange",
+            "https://api..example.com/v1/exchange",
+            "https://api.example.test/v1/exchange",
+            "https://-api.example.com/v1/exchange",
         ] {
             assert!(validate_https_endpoint(endpoint).is_err(), "{endpoint}");
         }
