@@ -108,6 +108,25 @@ const server = createServer(async (req, res) => {
     return;
   }
 
+  const tabsMatch = url.pathname.match(/^\/v1\/sessions\/([0-9a-f-]{36})\/tabs$/i);
+  if (tabsMatch && req.method === "GET") {
+    try { send(res, 200, { tabs: await manager.listTabs(tabsMatch[1]!) }); }
+    catch (error) { send(res, error instanceof Error && error.message === "session not found" ? 404 : 400, { error: error instanceof Error ? error.message : "tab listing failed" }); }
+    return;
+  }
+  if (tabsMatch && req.method === "POST") {
+    try { send(res, 201, { tab: await manager.createTab(tabsMatch[1]!) }); }
+    catch (error) { const message = error instanceof Error ? error.message : "tab creation failed"; send(res, message === "session not found" ? 404 : 409, { error: message }); }
+    return;
+  }
+  const tabMatch = url.pathname.match(/^\/v1\/sessions\/([0-9a-f-]{36})\/tabs\/([0-9a-f-]{36})(?:\/(close|activate))?$/i);
+  if (tabMatch && req.method === "POST") {
+    try {
+      const tabs = tabMatch[3] === "close" ? await manager.closeTab(tabMatch[1]!, tabMatch[2]!) : await manager.activateTab(tabMatch[1]!, tabMatch[2]!);
+      send(res, 200, { tabs });
+    } catch (error) { const message = error instanceof Error ? error.message : "tab operation failed"; send(res, message === "session not found" || message === "tab not found" ? 404 : 409, { error: message }); }
+    return;
+  }
   const screenshotMatch = url.pathname.match(/^\/v1\/sessions\/([0-9a-f-]{36})\/screenshot$/i);
   if (req.method === "GET" && screenshotMatch) {
     try {
