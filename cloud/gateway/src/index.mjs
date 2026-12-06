@@ -76,6 +76,18 @@ async function callWorker(path, method, body) {
   const data = await response.json().catch(() => ({ error: "invalid worker response" }));
   return { status: response.status, data };
 }
+async function callWorkerImage(path) {
+  const response = await fetch(workerUrl + path, {
+    method: "GET",
+    headers: { authorization: `Bearer ${workerToken}` },
+    signal: AbortSignal.timeout(10_000)
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({ error: "worker screenshot failed" }));
+    return { status: response.status, data };
+  }
+  return { status: response.status, data: Buffer.from(await response.arrayBuffer()), contentType: response.headers.get("content-type") ?? "image/jpeg" };
+}
 function loginAllowed(ip) {
   const record = loginAttempts.get(ip);
   return !record || record.count < 8 || Date.now() - record.startedAt > 10 * 60 * 1000;
@@ -141,6 +153,21 @@ const server = createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname === "/api/gamepilot/sessions") {
     const sessions = [...ownedSessions.entries()].filter(([, value]) => value.user === user).map(([sessionId, value]) => ({ sessionId, ...value }));
     return json(res, 200, { sessions });
+  }
+
+  const screenshotMatch = url.pathname.match(/^\\/api\\/gamepilot\\/sessions\\/([0-9a-f-]{36})\\/screenshot$/i);
+  if (req.method === "GET" && screenshotMatch) {
+    const id = screenshotMatch[1];
+    const ownership = ownedSessions.get(id);
+    if (!ownership || ownership.user !== user) return json(res, 404, { error: "session not found" });
+    try {
+      const result = await callWorkerImage(`/v1/sessions/${id}/screenshot`);
+      if (Buffer.isBuffer(result.data)) {
+        res.writeHead(200, { "content-type": result.contentType, "cache-control": "no-store, no-cache, must-revalidate", "x-content-type-options": "nosniff", "content-length": result.data.length });
+        return res.end(result.data);
+      }
+      return json(res, result.status, result.data);
+    } catch (error) { return json(res, 502, { error: error.message }); }
   }
 
   const session = sessionIdFrom(url.pathname);
