@@ -97,7 +97,12 @@ fn is_cookie_value_char(byte: u8) -> bool {
 }
 
 fn is_canonical_dns_host(host: &str) -> bool {
-    if host.is_empty() || host.len() > 253 || !host.is_ascii() || host.ends_with('.') {
+    if host.is_empty()
+        || host.len() > 253
+        || !host.is_ascii()
+        || host.ends_with('.')
+        || host.parse::<std::net::IpAddr>().is_ok()
+    {
         return false;
     }
     let labels: Vec<&str> = host.split('.').collect();
