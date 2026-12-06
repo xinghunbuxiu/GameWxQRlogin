@@ -20,8 +20,10 @@ export default function App() {
   const [events, setEvents] = useState<EventItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("控制台界面已就绪，等待连接安全网关。");
-  const [currentUrl, setCurrentUrl] = useState("");\n  const [screenshotTick, setScreenshotTick] = useState(0);
-  useEffect(() => { if (!sessionId) { setScreenshotTick(0); return; } setScreenshotTick(Date.now()); const timer = window.setInterval(() => setScreenshotTick(Date.now()), 1500); return () => window.clearInterval(timer); }, [sessionId]);\n  useEffect(() => { fetch("/api/auth/me", { credentials: "same-origin" }).then(r => r.json()).then(async d => { setAuthenticated(!!d.authenticated); if (d.authenticated) { const r = await request("/sessions"); const first = r.sessions?.[0]; if (first) { setSessionId(first.sessionId); setProfile(first.profile); } } }).catch(() => setAuthenticated(false)); }, []);
+  const [currentUrl, setCurrentUrl] = useState("");
+  const [screenshotTick, setScreenshotTick] = useState(0);
+  useEffect(() => { if (!sessionId) { setScreenshotTick(0); return; } setScreenshotTick(Date.now()); const timer = window.setInterval(() => setScreenshotTick(Date.now()), 1500); return () => window.clearInterval(timer); }, [sessionId]);
+  useEffect(() => { fetch("/api/auth/me", { credentials: "same-origin" }).then(r => r.json()).then(async d => { setAuthenticated(!!d.authenticated); if (d.authenticated) { const r = await request("/sessions"); const first = r.sessions?.[0]; if (first) { setSessionId(first.sessionId); setProfile(first.profile); } } }).catch(() => setAuthenticated(false)); }, []);
   async function login(e: FormEvent) { e.preventDefault(); await run(async () => { await request("/auth/login", { method: "POST", body: JSON.stringify({ password }) }); setPassword(""); setAuthenticated(true); setNotice("登录成功"); }); }
   async function logout() { await run(async () => { await request("/auth/logout", { method: "POST" }); setAuthenticated(false); setSessionId(""); setEvents([]); }); }
   async function run(task: () => Promise<void>) { setBusy(true); setNotice(""); try { await task(); } catch (e) { setNotice(e instanceof Error ? e.message : "操作失败"); } finally { setBusy(false); } }
