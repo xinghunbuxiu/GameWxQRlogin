@@ -123,8 +123,9 @@ pub fn is_public_routable_ip(address: std::net::IpAddr) -> bool {
         std::net::IpAddr::V6(ip) => {
             let octets = ip.octets();
             let in_global_unicast = (octets[0] & 0xe0) == 0x20; // 2000::/3
-            let in_2001_special = octets[0] == 0x20 && octets[1] == 0x01
-                && (octets[2] & 0xfe) == 0x00; // 2001::/23
+            let in_2001_special = octets[0] == 0x20
+                && octets[1] == 0x01
+                && ((octets[2] & 0xfe) == 0x00 || (octets[2] == 0x0d && octets[3] == 0xb8)); // 2001::/23 and 2001:db8::/32
             let in_6to4 = octets[0] == 0x20 && octets[1] == 0x02;
             let in_documentation = octets[0] == 0x3f && octets[1] == 0xff && (octets[2] & 0xf0) == 0x00; // 3fff::/20
             in_global_unicast && !in_2001_special && !in_6to4 && !in_documentation
