@@ -276,11 +276,9 @@ export class SessionManager {
           case "click":
             actionStage = "focus";
             await page.bringToFront();
-            // Separate Playwright actionability from the actual input dispatch.
-            // This keeps the normal click semantics while making popup focus/overlay
-            // failures distinguishable in the redacted event timeline.
-            actionStage = "click-readiness";
-            await locator.click({ timeout, trial: true });
+            // Use Playwright's normal click pipeline exactly once. A separate
+            // trial click can race popup focus/layout changes and is not a
+            // reliable precondition for the real click.
             actionStage = "click-dispatch";
             await locator.click({ timeout, noWaitAfter: true });
             break;
@@ -303,7 +301,6 @@ export class SessionManager {
           const enabled = await targetLocator.isEnabled();
           const box = await targetLocator.boundingBox();
           const detail = box ? await targetLocator.evaluate(async element => {
-            const rect = element.getBoundingClientRect();
             const first = element.getBoundingClientRect();
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             const next = element.getBoundingClientRect();
