@@ -253,6 +253,7 @@ export class SessionManager {
     const started = Date.now();
     let outcome: TimelineEvent["outcome"] = "success";
     let errorMessage: string | undefined;
+    let actionStage = "dispatch";
     try {
       if (wheelAction) {
         await page.mouse.wheel(action.deltaX as number, action.deltaY as number);
@@ -264,11 +265,13 @@ export class SessionManager {
         try { await page.mouse.move(action.toX as number, action.toY as number, { steps: 8 }); }
         finally { await page.mouse.up(); }
       } else {
+        actionStage = "locate";
         const locator = page.locator(`css=${action.selector as string}`);
         if (await locator.count() !== 1) throw new Error("selector must match exactly one element");
+        actionStage = "visible";
         await locator.waitFor({ state: "visible", timeout });
         switch (actionType) {
-          case "click": await locator.click({ timeout, noWaitAfter: true }); break;
+          case "click": actionStage = "click"; await locator.click({ timeout, noWaitAfter: true }); break;
           case "fill": await locator.fill(action.value as string, { timeout }); break;
           case "type": await locator.pressSequentially(action.value as string, { timeout }); break;
           case "scroll": await locator.scrollIntoViewIfNeeded({ timeout }); break;
@@ -281,7 +284,7 @@ export class SessionManager {
       outcome = "failed";
       // Expose only the error class; Playwright messages may contain page data.
       const errorClass = error instanceof Error ? error.name : "UnknownError";
-      errorMessage = "action failed (" + errorClass + ")";
+      errorMessage = "action failed during " + actionStage + " (" + errorClass + ")";
     }
     const event: TimelineEvent = {
       sequence: ++session.sequence,
