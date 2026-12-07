@@ -4,6 +4,7 @@ import { SessionManager, type DeviceProfile } from "./session-manager.js";
 const manager = new SessionManager();
 const token = process.env.GAMEPILOT_WORKER_TOKEN;
 const port = Number(process.env.PORT ?? 4318);
+const host = process.env.GAMEPILOT_WORKER_HOST ?? "127.0.0.1";
 const maxBodyBytes = 8 * 1024;
 
 function send(res: ServerResponse, status: number, body: unknown): void {
