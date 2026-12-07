@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { after, test } from "node:test";
 import { SessionManager } from "../dist/session-manager.js";
+import { chromium } from "playwright";
 
 const html = `<!doctype html>
 <html><head><title>GamePilot integration fixture</title></head>
@@ -120,6 +121,30 @@ test("tab creation registration and active-tab fallback remain deterministic", {
   }
 });
 
+
+test("native Playwright can open a nested popup from a popup page", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  let context;
+  try {
+    context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const opener = await context.newPage();
+    await opener.goto(fixtureUrl);
+    const firstPopupPromise = context.waitForEvent("page");
+    await opener.locator("#open-popup").click();
+    const popup = await firstPopupPromise;
+    await popup.waitForLoadState("domcontentloaded");
+    await popup.locator("#open-popup").waitFor({ state: "visible" });
+    const nestedPopupPromise = context.waitForEvent("page");
+    await popup.bringToFront();
+    await popup.locator("#open-popup").click({ timeout: 10_000 });
+    const nested = await nestedPopupPromise;
+    await nested.waitForLoadState("domcontentloaded");
+    assert.match(nested.url(), /\/popup$/);
+  } finally {
+    await context?.close().catch(() => undefined);
+    await browser.close();
+  }
+});
 
 test("popup pages are registered, switchable and capped per session", { timeout: 120_000 }, async () => {
   const testOnlyValidator = async input => ({ ok: true, url: new URL(input) });
