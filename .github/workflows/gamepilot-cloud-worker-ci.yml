@@ -62,6 +62,12 @@ jobs:
             echo "Proxy unexpectedly allowed link-local metadata destination"
             exit 1
           fi
+          for destination in "[100:0:0:1::1]" "[3fff::1]" "[5f00::1]"; do
+            if curl --noproxy "" --silent --show-error --fail --proxy http://127.0.0.1:3128 "https://${destination}/" --output /dev/null; then
+              echo "Proxy unexpectedly allowed non-global IPv6 destination: ${destination}"
+              exit 1
+            fi
+          done
 
   deployment-runtime-smoke:
     runs-on: ubuntu-24.04
