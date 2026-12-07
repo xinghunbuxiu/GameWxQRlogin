@@ -1,0 +1,83 @@
+services:
+  egress-proxy:
+    build:
+      context: ../egress
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    networks:
+      - control
+      - internet
+
+  worker:
+    build:
+      context: ../worker
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "4318"
+      GAMEPILOT_WORKER_HOST: 0.0.0.0
+      GAMEPILOT_WORKER_TOKEN: ${GAMEPILOT_WORKER_TOKEN:?set GAMEPILOT_WORKER_TOKEN}
+      GAMEPILOT_EGRESS_PROXY: http://egress-proxy:3128
+      GAMEPILOT_ARTIFACT_DIR: /var/lib/gamepilot/artifacts
+    volumes:
+      - worker-artifacts:/var/lib/gamepilot/artifacts
+    depends_on:
+      - egress-proxy
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,noexec,nosuid
+    shm_size: 1gb
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 3g
+    cpus: 2.0
+    networks:
+      - control
+    expose:
+      - "4318"
+
+  gateway:
+    build:
+      context: ../gateway
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      GAMEPILOT_GATEWAY_HOST: 0.0.0.0
+      GAMEPILOT_GATEWAY_PORT: "4319"
+      GAMEPILOT_WORKER_URL: http://worker:4318
+      GAMEPILOT_WORKER_TOKEN: ${GAMEPILOT_WORKER_TOKEN:?set GAMEPILOT_WORKER_TOKEN}
+      GAMEPILOT_CONSOLE_PASSWORD: ${GAMEPILOT_CONSOLE_PASSWORD:?set GAMEPILOT_CONSOLE_PASSWORD}
+      GAMEPILOT_COOKIE_SECRET: ${GAMEPILOT_COOKIE_SECRET:?set GAMEPILOT_COOKIE_SECRET}
+      GAMEPILOT_COOKIE_SECURE: "true"
+    depends_on:
+      - worker
+    ports:
+      - "127.0.0.1:4319:4319"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: 1.0
+    networks:
+      - control
+
+networks:
+  control:
+    internal: true
+  internet:
+    driver: bridge
+
+volumes:
+  worker-artifacts:
