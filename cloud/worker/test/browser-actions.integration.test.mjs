@@ -90,6 +90,37 @@ test("real browser navigation, structured actions and JPEG screenshot work end-t
 });
 
 
+test("tab creation registration and active-tab fallback remain deterministic", { timeout: 120_000 }, async () => {
+  const testOnlyValidator = async input => ({ ok: true, url: new URL(input) });
+  const manager = new SessionManager(testOnlyValidator);
+  let session;
+  try {
+    session = await manager.create("android");
+    const first = (await manager.listTabs(session.sessionId))[0];
+    const second = await manager.createTab(session.sessionId);
+    const third = await manager.createTab(session.sessionId);
+    let tabs = await manager.listTabs(session.sessionId);
+    assert.equal(tabs.length, 3, "createTab must register every page before returning");
+    assert.equal(tabs.find(tab => tab.tabId === third.tabId)?.active, true);
+
+    await manager.activateTab(session.sessionId, second.tabId);
+    await manager.closeTab(session.sessionId, first.tabId);
+    tabs = await manager.listTabs(session.sessionId);
+    assert.equal(tabs.find(tab => tab.tabId === second.tabId)?.active, true,
+      "closing an inactive tab must preserve the active tab");
+
+    await manager.closeTab(session.sessionId, second.tabId);
+    tabs = await manager.listTabs(session.sessionId);
+    assert.equal(tabs.length, 1);
+    assert.equal(tabs[0].tabId, third.tabId);
+    assert.equal(tabs[0].active, true, "closing the active tab must fall back to a remaining tab");
+  } finally {
+    if (session) await manager.close(session.sessionId);
+    await manager.shutdown();
+  }
+});
+
+
 test("popup pages are registered, switchable and capped per session", { timeout: 120_000 }, async () => {
   const testOnlyValidator = async input => ({ ok: true, url: new URL(input) });
   const manager = new SessionManager(testOnlyValidator);
