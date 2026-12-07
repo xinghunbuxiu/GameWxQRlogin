@@ -39,6 +39,29 @@ jobs:
         run: |
           docker build -t gamepilot-egress-check cloud/egress
           docker run --rm --entrypoint squid gamepilot-egress-check -k parse -f /etc/squid/squid.conf
+      - name: Smoke-test public HTTPS and deny private destinations
+        run: |
+          set -euo pipefail
+          docker run -d --name gamepilot-egress-smoke -p 127.0.0.1:3128:3128 gamepilot-egress-check
+          cleanup() { docker rm -f gamepilot-egress-smoke >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          ready=false
+          for attempt in $(seq 1 30); do
+            if curl --noproxy "" --silent --show-error --fail --proxy http://127.0.0.1:3128 https://example.com/ --output /dev/null; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" = true
+          if curl --noproxy "" --silent --show-error --fail --proxy http://127.0.0.1:3128 https://127.0.0.1/ --output /dev/null; then
+            echo "Proxy unexpectedly allowed loopback destination"
+            exit 1
+          fi
+          if curl --noproxy "" --silent --show-error --fail --proxy http://127.0.0.1:3128 https://169.254.169.254/ --output /dev/null; then
+            echo "Proxy unexpectedly allowed link-local metadata destination"
+            exit 1
+          fi
 
   worker-runtime-tests:
     runs-on: ubuntu-24.04
