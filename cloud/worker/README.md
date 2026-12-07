@@ -37,20 +37,20 @@ Android uses Playwright Chromium with the Pixel 7 descriptor. iPhone uses Playwr
 
 - HTTPS only; URL credentials and non-standard ports are rejected.
 - Loopback, private, link-local, reserved and local hostnames are rejected.
-- DNS answers are checked and every HTTP(S) request/redirect/subresource is screened.
+- Hostname DNS resolution is delegated to the enforced Squid egress proxy; Squid resolves the name and checks destination IP ranges on the outbound connection path. Worker code rejects non-public IP literals and local/reserved hostnames. Every HTTP(S) request, redirect and subresource is screened before it is sent.
 - WebSockets are blocked in this prototype to prevent an unfiltered network path.
 - Downloads are disabled and service workers are blocked.
 - Navigation returns only a sanitized origin/path label; query strings and fragments are not copied into the timeline.
 - Each successful navigation stores a screenshot in the private session artifact directory.
 
-**Critical deployment requirement:** application DNS checks cannot completely prevent DNS rebinding/TOCTOU attacks. Before this worker is exposed to untrusted users or arbitrary public URLs, run it in a restricted container/VM behind an enforced outbound proxy/firewall that blocks private, loopback, link-local, metadata and reserved destinations at connection time. Also implement redirect/subresource egress enforcement at that network layer. Do not expose this prototype directly to the Internet.
+**Critical deployment requirement:** production hostname resolution and all browser egress must pass through the enforced proxy. Do not configure a direct DNS resolver or direct Internet route for the Worker. Squid must resolve each requested hostname, apply its destination-IP ACLs and establish the connection to the checked address; redirects and subresources are also sent through that same proxy. Do not expose this prototype directly to the Internet.
 
 ## Isolated Docker deployment
 
 A first-pass deployment stack is provided in `cloud/deploy/compose.yaml`:
 
 - The Gateway and Worker share an internal-only Docker network; neither has a direct Internet route.
-- The Worker browser processes use `GAMEPILOT_EGRESS_PROXY` (required when `NODE_ENV=production`) and send HTTPS CONNECT traffic through the Squid proxy.
+- The Worker browser processes use `GAMEPILOT_EGRESS_PROXY` (required when `NODE_ENV=production`) and send HTTPS CONNECT traffic through the Squid proxy. The Worker does not resolve public hostnames itself; Squid performs DNS resolution and destination-IP filtering.
 - Only the proxy is attached to the external Docker bridge. Squid denies non-CONNECT traffic, non-443 ports and destination ranges for private, loopback, link-local, metadata, documentation, multicast and other special-use networks.
 - The Gateway is published only on host loopback at `127.0.0.1:4319`; terminate HTTPS at a trusted reverse proxy and preserve the original Host/Origin relationship.
 - Worker and Gateway run as unprivileged users with read-only root filesystems, dropped Linux capabilities, no-new-privileges, process/memory/CPU limits and temporary writable filesystems. Trace/screenshot artifacts use a private named volume.
