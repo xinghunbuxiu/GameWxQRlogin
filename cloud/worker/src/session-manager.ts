@@ -295,7 +295,7 @@ export class SessionManager {
       // Expose only the error class; Playwright messages may contain page data.
       const errorClass = error instanceof Error ? error.name : "UnknownError";
       let safeDiagnostic = "";
-      if (actionStage === "click-readiness" && targetLocator) {
+      if ((actionStage === "click-readiness" || actionStage === "click-dispatch") && targetLocator) {
         try {
           const visible = await targetLocator.isVisible();
           const enabled = await targetLocator.isEnabled();
