@@ -182,8 +182,19 @@ test("popup pages are registered, switchable and capped per session", { timeout:
     assert.equal(loadedPopup?.title, "GamePilot integration fixture", "popup document should be ready");
     const popupButtonReady = await manager.executeAction(session.sessionId, { type: "wait", selector: "#open-popup" });
     assert.equal(popupButtonReady.outcome, "success", "popup button should be visible before click");
+    const activePopupPage = session.pages.get(session.activePageId.value);
+    assert.ok(activePopupPage, "active popup page should exist");
+    await activePopupPage.evaluate(() => {
+      window.__gamepilotClickObserved = 0;
+      document.addEventListener("click", () => { window.__gamepilotClickObserved += 1; }, true);
+    });
     const nestedPopup = await manager.executeAction(session.sessionId, { type: "click", selector: "#open-popup" });
-    assert.equal(nestedPopup.outcome, "success", nestedPopup.error ?? "nested popup click failed");
+    const clickObserved = activePopupPage.isClosed() ? "page-closed" : await activePopupPage.evaluate(() => window.__gamepilotClickObserved);
+    assert.equal(
+      nestedPopup.outcome,
+      "success",
+      nestedPopup.error ?? `nested popup click failed; clickObserved=${clickObserved}; activeMatches=${session.pages.get(session.activePageId.value) === activePopupPage}; activePageClosed=${activePopupPage.isClosed()}`
+    );
     for (let i = 0; i < 30; i++) {
       tabs = await manager.listTabs(session.sessionId);
       if (tabs.length === 3) break;
