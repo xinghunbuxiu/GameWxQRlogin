@@ -271,7 +271,17 @@ export class SessionManager {
         actionStage = "visible";
         await locator.waitFor({ state: "visible", timeout });
         switch (actionType) {
-          case "click": actionStage = "focus"; await page.bringToFront(); actionStage = "click"; await locator.click({ timeout, noWaitAfter: true }); break;
+          case "click":
+            actionStage = "focus";
+            await page.bringToFront();
+            // Separate Playwright actionability from the actual input dispatch.
+            // This keeps the normal click semantics while making popup focus/overlay
+            // failures distinguishable in the redacted event timeline.
+            actionStage = "click-readiness";
+            await locator.click({ timeout, trial: true });
+            actionStage = "click-dispatch";
+            await locator.click({ timeout, noWaitAfter: true });
+            break;
           case "fill": await locator.fill(action.value as string, { timeout }); break;
           case "type": await locator.pressSequentially(action.value as string, { timeout }); break;
           case "scroll": await locator.scrollIntoViewIfNeeded({ timeout }); break;
