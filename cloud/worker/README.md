@@ -17,7 +17,7 @@ npx playwright install chromium webkit
 GAMEPILOT_WORKER_TOKEN='replace-with-a-long-random-secret' npm run dev
 ```
 
-The worker binds to loopback only and exposes:
+The worker binds to loopback by default (`GAMEPILOT_WORKER_HOST=127.0.0.1`). The isolated container deployment overrides this to `0.0.0.0` only inside its private Docker network. The worker exposes:
 
 - `GET /health` — process health and Node version.
 - `POST /v1/sessions` — create a session with `{"profile":"android"}` or `{"profile":"iphone"}`.
@@ -44,6 +44,27 @@ Android uses Playwright Chromium with the Pixel 7 descriptor. iPhone uses Playwr
 - Each successful navigation stores a screenshot in the private session artifact directory.
 
 **Critical deployment requirement:** application DNS checks cannot completely prevent DNS rebinding/TOCTOU attacks. Before this worker is exposed to untrusted users or arbitrary public URLs, run it in a restricted container/VM behind an enforced outbound proxy/firewall that blocks private, loopback, link-local, metadata and reserved destinations at connection time. Also implement redirect/subresource egress enforcement at that network layer. Do not expose this prototype directly to the Internet.
+
+## Isolated Docker deployment
+
+A first-pass deployment stack is provided in `cloud/deploy/compose.yaml`:
+
+- The Gateway and Worker share an internal-only Docker network; neither has a direct Internet route.
+- The Worker browser processes use `GAMEPILOT_EGRESS_PROXY` (required when `NODE_ENV=production`) and send HTTPS CONNECT traffic through the Squid proxy.
+- Only the proxy is attached to the external Docker bridge. Squid denies non-CONNECT traffic, non-443 ports and destination ranges for private, loopback, link-local, metadata, documentation, multicast and other special-use networks.
+- The Gateway is published only on host loopback at `127.0.0.1:4319`; terminate HTTPS at a trusted reverse proxy and preserve the original Host/Origin relationship.
+- Worker and Gateway run as unprivileged users with read-only root filesystems, dropped Linux capabilities, no-new-privileges, process/memory/CPU limits and temporary writable filesystems. Trace/screenshot artifacts use a private named volume.
+
+Quick start from the repository root:
+
+```sh
+cp cloud/deploy/.env.example .env
+# Edit .env and replace all three placeholder secrets with independent random values.
+docker compose -f cloud/deploy/compose.yaml config
+docker compose -f cloud/deploy/compose.yaml up --build -d
+```
+
+Do not expose port 4319 directly to the Internet. Put a TLS reverse proxy in front of it. The Compose stack is an initial isolation baseline, not a substitute for host firewall policy, a hardened Docker daemon, kernel isolation or an external security review. Verify that the host cannot route browser workloads around the proxy, and run the deployment smoke tests before accepting untrusted URLs.
 
 ## Security and product limitations
 
