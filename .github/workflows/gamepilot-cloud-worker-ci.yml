@@ -21,6 +21,21 @@ permissions:
   contents: read
 
 jobs:
+  deployment-config:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose configuration
+        env:
+          GAMEPILOT_WORKER_TOKEN: ci-worker-token-not-for-production
+          GAMEPILOT_CONSOLE_PASSWORD: ci-console-password-not-for-production
+          GAMEPILOT_COOKIE_SECRET: ci-cookie-secret-not-for-production
+        run: docker compose -f cloud/deploy/compose.yaml config --quiet
+      - name: Build and parse egress proxy configuration
+        run: |
+          docker build -t gamepilot-egress-check cloud/egress
+          docker run --rm --entrypoint squid gamepilot-egress-check -k parse -f /etc/squid/squid.conf
+
   worker-runtime-tests:
     runs-on: ubuntu-24.04
     defaults:
