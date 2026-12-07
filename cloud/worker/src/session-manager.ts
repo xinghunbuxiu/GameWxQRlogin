@@ -276,19 +276,25 @@ export class SessionManager {
           case "click":
             actionStage = "focus";
             await page.bringToFront();
-            // Use Playwright's normal click pipeline exactly once. A separate
-            // trial click can race popup focus/layout changes and is not a
-            // reliable precondition for the real click.
+            // Dispatch a trusted mouse click at the element's center. This
+            // avoids locator.click's actionability retry loop on background
+            // popup pages while preserving a real browser input event.
             actionStage = "click-dispatch";
-            // Temporary DOM-side probe distinguishes a dispatched click from a
-            // Playwright dispatch timeout without recording page content.
+            await locator.scrollIntoViewIfNeeded({ timeout });
             await locator.evaluate(element => {
               element.removeAttribute("data-gamepilot-click-observed");
               element.addEventListener("click", () => {
                 element.setAttribute("data-gamepilot-click-observed", "1");
               }, { once: true, capture: true });
             });
-            await locator.click({ timeout, noWaitAfter: true });
+            const clickBox = await locator.boundingBox();
+            if (!clickBox || clickBox.width <= 0 || clickBox.height <= 0) {
+              throw new Error("click target has no visible bounding box");
+            }
+            await page.mouse.click(
+              clickBox.x + clickBox.width / 2,
+              clickBox.y + clickBox.height / 2
+            );
             break;
           case "fill": await locator.fill(action.value as string, { timeout }); break;
           case "type": await locator.pressSequentially(action.value as string, { timeout }); break;
