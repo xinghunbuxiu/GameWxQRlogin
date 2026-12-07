@@ -254,6 +254,7 @@ export class SessionManager {
     let outcome: TimelineEvent["outcome"] = "success";
     let errorMessage: string | undefined;
     let actionStage = "dispatch";
+    let targetLocator: ReturnType<Page["locator"]> | undefined;
     try {
       if (wheelAction) {
         await page.mouse.wheel(action.deltaX as number, action.deltaY as number);
@@ -267,6 +268,7 @@ export class SessionManager {
       } else {
         actionStage = "locate";
         const locator = page.locator(`css=${action.selector as string}`);
+        targetLocator = locator;
         if (await locator.count() !== 1) throw new Error("selector must match exactly one element");
         actionStage = "visible";
         await locator.waitFor({ state: "visible", timeout });
@@ -294,7 +296,23 @@ export class SessionManager {
       outcome = "failed";
       // Expose only the error class; Playwright messages may contain page data.
       const errorClass = error instanceof Error ? error.name : "UnknownError";
-      errorMessage = "action failed during " + actionStage + " (" + errorClass + ")";
+      let safeDiagnostic = "";
+      if (actionStage === "click-readiness" && targetLocator) {
+        try {
+          const visible = await targetLocator.isVisible();
+          const enabled = await targetLocator.isEnabled();
+          const box = await targetLocator.boundingBox();
+          const receivesPointer = box ? await targetLocator.evaluate(element => {
+            const rect = element.getBoundingClientRect();
+            const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+            return Boolean(hit && (hit === element || element.contains(hit)));
+          }) : false;
+          safeDiagnostic = `; visible=${visible}; enabled=${enabled}; box=${Boolean(box)}; receivesPointer=${receivesPointer}`;
+        } catch {
+          safeDiagnostic = "; diagnostics=unavailable";
+        }
+      }
+      errorMessage = "action failed during " + actionStage + " (" + errorClass + safeDiagnostic + ")";
     }
     const event: TimelineEvent = {
       sequence: ++session.sequence,
