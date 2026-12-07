@@ -302,12 +302,24 @@ export class SessionManager {
           const visible = await targetLocator.isVisible();
           const enabled = await targetLocator.isEnabled();
           const box = await targetLocator.boundingBox();
-          const receivesPointer = box ? await targetLocator.evaluate(element => {
+          const detail = box ? await targetLocator.evaluate(async element => {
             const rect = element.getBoundingClientRect();
-            const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
-            return Boolean(hit && (hit === element || element.contains(hit)));
-          }) : false;
-          safeDiagnostic = `; visible=${visible}; enabled=${enabled}; box=${Boolean(box)}; receivesPointer=${receivesPointer}`;
+            const first = [rect.x, rect.y, rect.width, rect.height];
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            const next = element.getBoundingClientRect();
+            const stable = first.every((value, index) => Math.abs(value - [next.x, next.y, next.width, next.height][index]) < 0.5);
+            const hit = document.elementFromPoint(next.x + next.width / 2, next.y + next.height / 2);
+            const style = getComputedStyle(element);
+            return {
+              stable,
+              receivesPointer: Boolean(hit && (hit === element || element.contains(hit))),
+              visibility: document.visibilityState,
+              focused: document.hasFocus(),
+              opacityVisible: Number(style.opacity) > 0,
+              pointerEvents: style.pointerEvents !== "none"
+            };
+          }) : { stable: false, receivesPointer: false, visibility: "unknown", focused: false, opacityVisible: false, pointerEvents: false };
+          safeDiagnostic = `; visible=${visible}; enabled=${enabled}; box=${Boolean(box)}; stable=${detail.stable}; receivesPointer=${detail.receivesPointer}; visibility=${detail.visibility}; focused=${detail.focused}; opacityVisible=${detail.opacityVisible}; pointerEvents=${detail.pointerEvents}`;
         } catch {
           safeDiagnostic = "; diagnostics=unavailable";
         }
