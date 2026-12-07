@@ -268,7 +268,7 @@ export class SessionManager {
         if (await locator.count() !== 1) throw new Error("selector must match exactly one element");
         await locator.waitFor({ state: "visible", timeout });
         switch (actionType) {
-          case "click": await locator.click({ timeout }); break;
+          case "click": await locator.click({ timeout, noWaitAfter: true }); break;
           case "fill": await locator.fill(action.value as string, { timeout }); break;
           case "type": await locator.pressSequentially(action.value as string, { timeout }); break;
           case "scroll": await locator.scrollIntoViewIfNeeded({ timeout }); break;
