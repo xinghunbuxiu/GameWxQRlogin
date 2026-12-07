@@ -443,7 +443,14 @@ export class SessionManager {
   private getBrowser(engine: "chromium" | "webkit"): Promise<Browser> {
     const existing = this.browserPromises.get(engine);
     if (existing) return existing;
-    const pending = (engine === "chromium" ? chromium : webkit).launch({ headless: true });
+    const proxyServer = process.env.GAMEPILOT_EGRESS_PROXY;
+    if (process.env.NODE_ENV === "production" && !proxyServer) {
+      throw new Error("GAMEPILOT_EGRESS_PROXY is required in production");
+    }
+    const pending = (engine === "chromium" ? chromium : webkit).launch({
+      headless: true,
+      ...(proxyServer ? { proxy: { server: proxyServer } } : {})
+    });
     this.browserPromises.set(engine, pending);
     pending.catch(() => this.browserPromises.delete(engine));
     return pending;
