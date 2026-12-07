@@ -280,6 +280,14 @@ export class SessionManager {
             // trial click can race popup focus/layout changes and is not a
             // reliable precondition for the real click.
             actionStage = "click-dispatch";
+            // Temporary DOM-side probe distinguishes a dispatched click from a
+            // Playwright dispatch timeout without recording page content.
+            await locator.evaluate(element => {
+              element.removeAttribute("data-gamepilot-click-observed");
+              element.addEventListener("click", () => {
+                element.setAttribute("data-gamepilot-click-observed", "1");
+              }, { once: true, capture: true });
+            });
             await locator.click({ timeout, noWaitAfter: true });
             break;
           case "fill": await locator.fill(action.value as string, { timeout }); break;
@@ -320,7 +328,10 @@ export class SessionManager {
               pointerEvents: style.pointerEvents !== "none"
             };
           }) : { stable: false, receivesPointer: false, visibility: "unknown", focused: false, opacityVisible: false, pointerEvents: false };
-          safeDiagnostic = `; visible=${visible}; enabled=${enabled}; box=${Boolean(box)}; stable=${detail.stable}; receivesPointer=${detail.receivesPointer}; visibility=${detail.visibility}; focused=${detail.focused}; opacityVisible=${detail.opacityVisible}; pointerEvents=${detail.pointerEvents}`;
+          const clickObserved = actionStage === "click-dispatch"
+            ? await targetLocator.getAttribute("data-gamepilot-click-observed").catch(() => null)
+            : null;
+          safeDiagnostic = `; visible=${visible}; enabled=${enabled}; box=${Boolean(box)}; stable=${detail.stable}; receivesPointer=${detail.receivesPointer}; visibility=${detail.visibility}; focused=${detail.focused}; opacityVisible=${detail.opacityVisible}; pointerEvents=${detail.pointerEvents}; clickObserved=${clickObserved === "1"}`;
         } catch {
           safeDiagnostic = "; diagnostics=unavailable";
         }
