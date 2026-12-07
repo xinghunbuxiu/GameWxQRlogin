@@ -171,8 +171,8 @@ const server = createServer(async (req, res) => {
   send(res, 404, { error: "not found" });
 });
 
-server.listen(port, "127.0.0.1", () => {
-  process.stdout.write(`GamePilot Playwright worker listening on 127.0.0.1:${port}\n`);
+server.listen(port, host, () => {
+  process.stdout.write(`GamePilot Playwright worker listening on ${host}:${port}\\n`);
 });
 
 async function shutdown(): Promise<void> {
