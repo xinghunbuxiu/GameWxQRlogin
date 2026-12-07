@@ -11,8 +11,8 @@ services:
       - no-new-privileges:true
     pids_limit: 128
     networks:
-      - control
       - internet
+      - control
 
   worker:
     build:
