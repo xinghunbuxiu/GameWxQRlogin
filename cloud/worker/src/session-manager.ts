@@ -304,10 +304,14 @@ export class SessionManager {
           const box = await targetLocator.boundingBox();
           const detail = box ? await targetLocator.evaluate(async element => {
             const rect = element.getBoundingClientRect();
-            const first = [rect.x, rect.y, rect.width, rect.height];
+            const first = element.getBoundingClientRect();
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             const next = element.getBoundingClientRect();
-            const stable = first.every((value, index) => Math.abs(value - [next.x, next.y, next.width, next.height][index]) < 0.5);
+            const stable =
+              Math.abs(first.x - next.x) < 0.5 &&
+              Math.abs(first.y - next.y) < 0.5 &&
+              Math.abs(first.width - next.width) < 0.5 &&
+              Math.abs(first.height - next.height) < 0.5;
             const hit = document.elementFromPoint(next.x + next.width / 2, next.y + next.height / 2);
             const style = getComputedStyle(element);
             return {
