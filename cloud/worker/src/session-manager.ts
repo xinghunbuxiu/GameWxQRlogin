@@ -277,10 +277,11 @@ export class SessionManager {
           case "press": await locator.press(action.value as string, { timeout }); break;
         }
       }
-    } catch {
+    } catch (error) {
       outcome = "failed";
-      // Never return Playwright errors: they can contain selector or page data.
-      errorMessage = "action failed or timed out";
+      // Expose only the error class; Playwright messages may contain page data.
+      const errorClass = error instanceof Error ? error.name : "UnknownError";
+      errorMessage = "action failed (" + errorClass + ")";
     }
     const event: TimelineEvent = {
       sequence: ++session.sequence,
