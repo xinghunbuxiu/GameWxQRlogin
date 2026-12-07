@@ -28,8 +28,8 @@ export type TimelineEvent = {
 type ActiveSession = SessionSummary & {
   browser: Browser;
   context: BrowserContext;
-  page: Page;
   pages: Map<string, Page>;
+  registerPage: (page: Page) => void;
   pageIds: WeakMap<Page, string>;
   activePageId: { value: string };
   artifactDirectory: string;
@@ -125,7 +125,7 @@ export class SessionManager {
       sessionId, profile, engine, browserVersion: browser.version(), createdAt: new Date().toISOString()
     };
     this.sessions.set(sessionId, {
-      ...summary, browser, context, page, pages, pageIds, activePageId, artifactDirectory, events: [], sequence: 0
+      ...summary, browser, context, pages, pageIds, activePageId, registerPage, artifactDirectory, events: [], sequence: 0
     });
     return summary;
   }
@@ -330,6 +330,9 @@ export class SessionManager {
     if (!session) throw new Error("session not found");
     if (session.pages.size >= MAX_TABS_PER_SESSION) throw new Error("tab capacity reached");
     const page = await session.context.newPage();
+    // Do not depend on Playwright emitting the context "page" event before
+    // newPage() resolves; registration is idempotent through pageIds.
+    session.registerPage(page);
     const tabId = session.pageIds.get(page);
     if (!tabId) throw new Error("tab registration failed");
     session.activePageId.value = tabId;
