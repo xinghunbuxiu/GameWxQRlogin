@@ -127,7 +127,7 @@ test("popup pages are registered, switchable and capped per session", { timeout:
     const popupButtonReady = await manager.executeAction(session.sessionId, { type: "wait", selector: "#open-popup" });
     assert.equal(popupButtonReady.outcome, "success", "popup button should be visible before click");
     const nestedPopup = await manager.executeAction(session.sessionId, { type: "click", selector: "#open-popup" });
-    assert.equal(nestedPopup.outcome, "success");
+    assert.equal(nestedPopup.outcome, "success", nestedPopup.error ?? "nested popup click failed");
     for (let i = 0; i < 30; i++) {
       tabs = await manager.listTabs(session.sessionId);
       if (tabs.length === 3) break;
