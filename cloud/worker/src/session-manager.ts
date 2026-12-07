@@ -271,7 +271,7 @@ export class SessionManager {
         actionStage = "visible";
         await locator.waitFor({ state: "visible", timeout });
         switch (actionType) {
-          case "click": actionStage = "click"; await locator.click({ timeout, noWaitAfter: true }); break;
+          case "click": actionStage = "focus"; await page.bringToFront(); actionStage = "click"; await locator.click({ timeout, noWaitAfter: true }); break;
           case "fill": await locator.fill(action.value as string, { timeout }); break;
           case "type": await locator.pressSequentially(action.value as string, { timeout }); break;
           case "scroll": await locator.scrollIntoViewIfNeeded({ timeout }); break;
