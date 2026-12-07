@@ -63,6 +63,55 @@ jobs:
             exit 1
           fi
 
+  deployment-runtime-smoke:
+    runs-on: ubuntu-24.04
+    env:
+      GAMEPILOT_WORKER_TOKEN: ci-worker-token-not-for-production
+      GAMEPILOT_CONSOLE_PASSWORD: ci-console-password-not-for-production
+      GAMEPILOT_COOKIE_SECRET: ci-cookie-secret-not-for-production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start isolated Docker stack
+        run: docker compose -f cloud/deploy/compose.yaml up --build -d
+      - name: Verify direct egress is blocked and both browser engines use the proxy
+        run: |
+          docker compose -f cloud/deploy/compose.yaml exec -T worker node --input-type=module <<'NODE'
+          const token = process.env.GAMEPILOT_WORKER_TOKEN;
+          const directEgress = await fetch("https://example.com/", {
+            signal: AbortSignal.timeout(5000)
+          }).then(() => true, () => false);
+          if (directEgress) throw new Error("Worker unexpectedly reached the public Internet directly");
+
+          for (const profile of ["android", "iphone"]) {
+            const created = await fetch("http://127.0.0.1:4318/v1/sessions", {
+              method: "POST",
+              headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+              body: JSON.stringify({ profile })
+            });
+            if (created.status !== 201) throw new Error(`${profile} session creation failed: ${created.status}`);
+            const { session } = await created.json();
+            try {
+              const navigated = await fetch(`http://127.0.0.1:4318/v1/sessions/${session.sessionId}`, {
+                method: "POST",
+                headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+                body: JSON.stringify({ url: "https://example.com/" })
+              });
+              const result = await navigated.json();
+              if (navigated.status !== 200 || result.event?.outcome !== "success") {
+                throw new Error(`${profile} proxied browser navigation failed: ${JSON.stringify(result)}`);
+              }
+            } finally {
+              await fetch(`http://127.0.0.1:4318/v1/sessions/${session.sessionId}/close`, {
+                method: "POST",
+                headers: { authorization: `Bearer ${token}` }
+              });
+            }
+          }
+          NODE
+      - name: Tear down isolated stack
+        if: always()
+        run: docker compose -f cloud/deploy/compose.yaml down -v
+
   worker-runtime-tests:
     runs-on: ubuntu-24.04
     defaults:
