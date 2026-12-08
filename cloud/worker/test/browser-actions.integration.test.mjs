@@ -219,3 +219,17 @@ test("popup pages are registered, switchable and capped per session", { timeout:
     await manager.shutdown();
   }
 });
+
+
+test("concurrent creates respect session capacity", { timeout: 120_000 }, async () => {
+  const validator = async input => ({ ok: true, url: new URL(input) });
+  const manager = new SessionManager(validator);
+  const results = await Promise.allSettled(Array.from({ length: 10 }, () => manager.create("android")));
+  try {
+    assert.equal(results.filter(item => item.status === "fulfilled").length, 8);
+    assert.equal(results.filter(item => item.status === "rejected").length, 2);
+    assert.ok(results.filter(item => item.status === "rejected").every(item => /capacity/.test(item.reason?.message ?? "")));
+  } finally {
+    await manager.shutdown();
+  }
+});
