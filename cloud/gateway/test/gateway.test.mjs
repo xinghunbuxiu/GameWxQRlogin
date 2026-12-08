@@ -29,6 +29,10 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
     assert.equal(req.headers.authorization, "Bearer worker-secret");
     const url = new URL(req.url, "http://worker");
     res.setHeader("content-type", "application/json");
+    if (req.method === "GET" && url.pathname === "/v1/sessions") {
+      res.end(JSON.stringify({ sessions: [...workerSessions].map(sessionId => ({ sessionId })) }));
+      return;
+    }
     if (req.method === "POST" && url.pathname === "/v1/sessions") {
       const body = await new Promise(resolve => { let s = ""; req.on("data", c => s += c); req.on("end", () => resolve(JSON.parse(s))); });
       const sessionId = "123e4567-e89b-42d3-a456-426614174000";
@@ -42,7 +46,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
     if (url.pathname.includes("/tabs/") && url.pathname.endsWith("/close")) { res.end(JSON.stringify({ tabs: [] })); return; }
     if (url.pathname.endsWith("/events")) { res.end(JSON.stringify({ events: [] })); return; }
     if (url.pathname.endsWith("/screenshot")) { res.setHeader("content-type", "image/jpeg"); res.end(Buffer.from([0xff, 0xd8, 0xff, 0xd9])); return; }
-    if (url.pathname.endsWith("/close")) { res.end(JSON.stringify({ closed: true })); return; }
+    if (url.pathname.endsWith("/close")) { workerSessions.delete(url.pathname.split("/")[3]); res.end(JSON.stringify({ closed: true })); return; }
     res.end(JSON.stringify({ event: { outcome: "success" } }));
   });
   worker.listen(workerPort, "127.0.0.1");
@@ -91,7 +95,15 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   assert.equal(events.status, 200);
   const closed = await fetch(base + "/api/gamepilot/sessions/123e4567-e89b-42d3-a456-426614174000/close", { method: "POST", headers });
   assert.equal(closed.status, 200);
-  assert.equal(workerSessions.size, 1);
+  assert.equal(workerSessions.size, 0);
+  const recreated = await fetch(base + "/api/gamepilot/sessions", { method: "POST", headers, body: JSON.stringify({ profile: "android" }) });
+  assert.equal(recreated.status, 201);
+  const beforeWorkerRestart = await fetch(base + "/api/gamepilot/sessions", { headers });
+  assert.equal((await beforeWorkerRestart.json()).sessions.length, 1);
+  workerSessions.clear(); // Simulate a Worker restart losing its in-memory sessions.
+  const afterWorkerRestart = await fetch(base + "/api/gamepilot/sessions", { headers });
+  assert.equal(afterWorkerRestart.status, 200);
+  assert.deepEqual((await afterWorkerRestart.json()).sessions, [], "stale Gateway ownership must be pruned after Worker restart");
   const logout = await fetch(base + "/api/auth/logout", { method: "POST", headers });
   assert.equal(logout.status, 200);
   const afterLogout = await fetch(base + "/api/gamepilot/sessions", { headers: { cookie } });
