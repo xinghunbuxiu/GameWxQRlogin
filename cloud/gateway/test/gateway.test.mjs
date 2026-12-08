@@ -42,6 +42,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
     }
     if (url.pathname.endsWith("/tabs") && req.method === "GET") { res.end(JSON.stringify({ tabs: [{ tabId: "223e4567-e89b-42d3-a456-426614174000", url: "https://example.com/", title: "Example", active: true }] })); return; }
     if (url.pathname.endsWith("/tabs") && req.method === "POST") { res.writeHead(201).end(JSON.stringify({ tab: { tabId: "323e4567-e89b-42d3-a456-426614174000", url: "about:blank", title: "", active: true } })); return; }
+    if (url.pathname.endsWith("/tabs/423e4567-e89b-42d3-a456-426614174000/activate")) { res.writeHead(404).end(JSON.stringify({ error: "tab not found" })); return; }
     if (url.pathname.includes("/tabs/") && url.pathname.endsWith("/activate")) { res.end(JSON.stringify({ tabs: [] })); return; }
     if (url.pathname.includes("/tabs/") && url.pathname.endsWith("/close")) { res.end(JSON.stringify({ tabs: [] })); return; }
     if (url.pathname.endsWith("/events")) { res.end(JSON.stringify({ events: [] })); return; }
@@ -87,6 +88,10 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   const tabId = "223e4567-e89b-42d3-a456-426614174000";
   const activated = await fetch(tabsUrl + "/" + tabId + "/activate", { method: "POST", headers });
   assert.equal(activated.status, 200);
+  const missingTab = await fetch(tabsUrl + "/423e4567-e89b-42d3-a456-426614174000/activate", { method: "POST", headers });
+  assert.equal(missingTab.status, 404);
+  const ownershipAfterMissingTab = await fetch(base + "/api/gamepilot/sessions", { headers });
+  assert.equal((await ownershipAfterMissingTab.json()).sessions.length, 1, "a missing tab must not revoke its parent session ownership");
   const tabClosed = await fetch(tabsUrl + "/" + tabId + "/close", { method: "POST", headers });
   assert.equal(tabClosed.status, 200);
   const missingTabs = await fetch(base + "/api/gamepilot/sessions/423e4567-e89b-42d3-a456-426614174000/tabs", { headers });
