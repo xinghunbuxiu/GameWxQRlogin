@@ -83,6 +83,25 @@ jobs:
         run: |
           docker compose -f cloud/deploy/compose.yaml exec -T worker node --input-type=module <<'NODE'
           const token = process.env.GAMEPILOT_WORKER_TOKEN;
+          let workerReady = false;
+          let lastHealthError = "health endpoint did not return HTTP 200";
+          for (let attempt = 0; attempt < 30; attempt++) {
+            try {
+              const health = await fetch("http://127.0.0.1:4318/health", {
+                signal: AbortSignal.timeout(1000)
+              });
+              if (health.ok) {
+                workerReady = true;
+                break;
+              }
+              lastHealthError = `health endpoint returned HTTP ${health.status}`;
+            } catch (error) {
+              lastHealthError = error instanceof Error ? error.message : String(error);
+            }
+            await new Promise(resolve => setTimeout(resolve, 1000));
+          }
+          if (!workerReady) throw new Error(`Worker did not become ready within 30 seconds: ${lastHealthError}`);
+
           const directEgress = await fetch("https://example.com/", {
             signal: AbortSignal.timeout(5000)
           }).then(() => true, () => false);
@@ -114,6 +133,9 @@ jobs:
             }
           }
           NODE
+      - name: Capture container logs on runtime smoke failure
+        if: failure()
+        run: docker compose -f cloud/deploy/compose.yaml logs --no-color --timestamps
       - name: Tear down isolated stack
         if: always()
         run: docker compose -f cloud/deploy/compose.yaml down -v
