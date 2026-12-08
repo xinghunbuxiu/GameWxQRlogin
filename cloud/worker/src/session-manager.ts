@@ -381,7 +381,9 @@ export class SessionManager {
   async activateTab(sessionId: string, tabId: string): Promise<TabSummary[]> {
     const session = this.sessions.get(sessionId);
     if (!session) throw new Error("session not found");
-    if (!session.pages.has(tabId)) throw new Error("tab not found");
+    const page = session.pages.get(tabId);
+    if (!page) throw new Error("tab not found");
+    await page.bringToFront();
     session.activePageId.value = tabId;
     return this.listTabs(sessionId);
   }
