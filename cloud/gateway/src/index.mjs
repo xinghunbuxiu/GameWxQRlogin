@@ -10,6 +10,9 @@ const cookieSecret = process.env.GAMEPILOT_COOKIE_SECRET ?? "";
 const secureCookie = process.env.GAMEPILOT_COOKIE_SECURE === "true";
 const cookieName = "gp_console";
 const sessionTtlMs = 8 * 60 * 60 * 1000;
+const loginAttemptTtlMs = 10 * 60 * 1000;
+const maxTrackedAuthSessions = 10_000;
+const maxTrackedLoginIps = 10_000;
 const maxBodyBytes = 8 * 1024;
 const ownedSessions = new Map();
 const activeAuthSessions = new Map();
@@ -25,6 +28,8 @@ function cookieHeader(value, maxAge) {
 }
 function sign(value) { return createHmac("sha256", cookieSecret).update(value).digest("base64url"); }
 function makeCookie(user) {
+  pruneExpiredState();
+  if (activeAuthSessions.size >= maxTrackedAuthSessions) throw new Error("authentication session capacity reached");
   const nonce = randomBytes(12).toString("hex");
   const exp = Date.now() + sessionTtlMs;
   activeAuthSessions.set(nonce, exp);
@@ -93,14 +98,32 @@ async function callWorkerImage(path) {
   }
   return { status: response.status, data: Buffer.from(await response.arrayBuffer()), contentType: response.headers.get("content-type") ?? "image/jpeg" };
 }
+function pruneExpiredState(now = Date.now()) {
+  for (const [nonce, expiresAt] of activeAuthSessions) {
+    if (expiresAt <= now) activeAuthSessions.delete(nonce);
+  }
+  for (const [ip, record] of loginAttempts) {
+    if (now - record.startedAt >= loginAttemptTtlMs) loginAttempts.delete(ip);
+  }
+}
 function loginAllowed(ip) {
+  pruneExpiredState();
   const record = loginAttempts.get(ip);
-  return !record || record.count < 8 || Date.now() - record.startedAt > 10 * 60 * 1000;
+  return !record || record.count < 8;
 }
 function recordLoginFailure(ip) {
-  const now = Date.now(); const old = loginAttempts.get(ip);
-  if (!old || now - old.startedAt > 10 * 60 * 1000) loginAttempts.set(ip, { count: 1, startedAt: now });
-  else old.count++;
+  const now = Date.now();
+  pruneExpiredState(now);
+  const old = loginAttempts.get(ip);
+  if (!old) {
+    if (loginAttempts.size >= maxTrackedLoginIps) {
+      const oldestIp = loginAttempts.keys().next().value;
+      if (oldestIp !== undefined) loginAttempts.delete(oldestIp);
+    }
+    loginAttempts.set(ip, { count: 1, startedAt: now });
+  } else {
+    old.count++;
+  }
 }
 function equalSecret(a, b) {
   const aa = Buffer.from(a); const bb = Buffer.from(b);
@@ -111,6 +134,9 @@ if (!adminPassword || !cookieSecret || !workerToken) {
   process.stderr.write("Missing required env: GAMEPILOT_CONSOLE_PASSWORD, GAMEPILOT_COOKIE_SECRET, GAMEPILOT_WORKER_TOKEN\n");
   process.exit(1);
 }
+
+const cleanupInterval = setInterval(() => pruneExpiredState(), 60_000);
+cleanupInterval.unref();
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
@@ -224,5 +250,5 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(port, host, () => process.stdout.write(`GamePilot gateway listening on http://${host}:${port}\n`));
-process.once("SIGTERM", () => server.close());
-process.once("SIGINT", () => server.close());
+process.once("SIGTERM", () => { clearInterval(cleanupInterval); server.close(); });
+process.once("SIGINT", () => { clearInterval(cleanupInterval); server.close(); });
