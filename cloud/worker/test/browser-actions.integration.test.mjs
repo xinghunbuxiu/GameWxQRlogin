@@ -284,26 +284,43 @@ test("a crashed Chromium tab is removed and another tab remains usable", { timeo
     await crashedPage.goto(fixtureUrl);
     const survivingTab = await manager.createTab(session.sessionId);
 
-    // Use the page-scoped CDP Page.crash command to terminate the actual
-    // Chromium renderer. The command response may be lost with that renderer;
-    // the Playwright Page "crash" event is the authoritative completion signal.
+    // Observe the renderer-level CDP signal as well as Playwright's public
+    // Page crash event. Do not detach after a renderer crash: the target may
+    // already be gone, and CDP detach can remain pending until context cleanup.
     pageCdp = await capturedContext.newCDPSession(crashedPage);
-    const crashEvent = new Promise(resolve => crashedPage.once("crash", resolve));
-    void pageCdp.send("Page.crash").catch(() => undefined);
+    let commandError;
+    const targetCrashed = new Promise(resolve => {
+      pageCdp.once("Inspector.targetCrashed", resolve);
+    });
+    const pageCrashed = new Promise(resolve => crashedPage.once("crash", resolve));
+    void pageCdp.send("Page.crash").catch(error => {
+      commandError = String(error);
+    });
     let crashTimer;
     try {
       await Promise.race([
-        crashEvent,
+        targetCrashed,
         new Promise((_, reject) => {
           crashTimer = setTimeout(
-            () => reject(new Error("Chromium page crash event was not emitted")),
+            () => reject(new Error(
+              `Chromium renderer crash was not observed; Page.crash command: ${commandError ?? "pending"}`
+            )),
             10_000
+          );
+        })
+      ]);
+      await Promise.race([
+        pageCrashed,
+        new Promise((_, reject) => {
+          crashTimer = setTimeout(
+            () => reject(new Error("Playwright Page crash event did not follow Inspector.targetCrashed")),
+            5_000
           );
         })
       ]);
     } finally {
       clearTimeout(crashTimer);
-      await pageCdp.detach().catch(() => undefined);
+      // Session/context teardown owns CDP cleanup after the renderer exits.
       pageCdp = undefined;
     }
 
@@ -320,7 +337,6 @@ test("a crashed Chromium tab is removed and another tab remains usable", { timeo
     const navigation = await manager.navigate(session.sessionId, fixtureUrl);
     assert.equal(navigation.outcome, "success", "the surviving tab must remain usable");
   } finally {
-    await pageCdp?.detach().catch(() => undefined);
     if (session) await manager.close(session.sessionId);
     await manager.shutdown();
   }
