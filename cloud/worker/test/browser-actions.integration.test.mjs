@@ -299,14 +299,21 @@ test("a crashed Chromium tab is removed and another tab remains usable", { timeo
     );
     assert.ok(target, "the crash candidate must be discoverable as a page target");
     const crashEvent = new Promise(resolve => crashedPage.once("crash", resolve));
-    await browserCdp.send("Target.crashTarget", { targetId: target.targetId });
-    await Promise.race([
-      crashEvent,
-      new Promise((_, reject) => setTimeout(
-        () => reject(new Error("Chromium page crash event was not emitted")),
-        10_000
-      ))
-    ]);
+    void browserCdp.send("Target.crashTarget", { targetId: target.targetId }).catch(() => undefined);
+    let crashTimer;
+    try {
+      await Promise.race([
+        crashEvent,
+        new Promise((_, reject) => {
+          crashTimer = setTimeout(
+            () => reject(new Error("Chromium page crash event was not emitted")),
+            10_000
+          );
+        })
+      ]);
+    } finally {
+      clearTimeout(crashTimer);
+    }
 
     let remaining = [];
     for (let i = 0; i < 40; i++) {
