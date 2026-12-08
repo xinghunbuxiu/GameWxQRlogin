@@ -153,6 +153,12 @@ export class SessionManager {
     }
   }
 
+  listSessions(): SessionSummary[] {
+    return [...this.sessions.values()].map(({ sessionId, profile, engine, browserVersion, createdAt }) => ({
+      sessionId, profile, engine, browserVersion, createdAt
+    }));
+  }
+
   async navigate(sessionId: string, input: string): Promise<TimelineEvent> {
     const session = this.sessions.get(sessionId);
     if (!session) throw new Error("session not found");
