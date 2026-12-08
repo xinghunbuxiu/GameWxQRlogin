@@ -280,10 +280,12 @@ test("a crashed Chromium tab is removed and another tab remains usable", { timeo
     const tabs = await manager.listTabs(session.sessionId);
     assert.equal(tabs.length, 1);
     const crashedPage = capturedContext.pages()[0];
+    // Start with a committed document before navigating to Chromium's
+    // renderer-crash URL. This follows Playwright's own Chromium crash-test
+    // pattern; an untouched about:blank page is not a reliable trigger.
+    await crashedPage.goto(fixtureUrl);
     const survivingTab = await manager.createTab(session.sessionId);
     const crashEvent = new Promise(resolve => crashedPage.once("crash", resolve));
-    // Chromium's built-in crash URL terminates this page's renderer and
-    // reliably surfaces Playwright's Page "crash" event in headless CI.
     // Do not await goto(): the navigation itself may reject or remain pending
     // while the renderer is being terminated.
     void crashedPage.goto("chrome://crash").catch(() => undefined);
