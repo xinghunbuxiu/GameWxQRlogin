@@ -175,9 +175,28 @@ server.listen(port, host, () => {
   process.stdout.write(`GamePilot Playwright worker listening on ${host}:${port}\\n`);
 });
 
+async function closeHttpServer(): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    server.close(error => error ? reject(error) : resolve());
+    // Stop idle keep-alive sockets while allowing in-flight requests to finish.
+    server.closeIdleConnections();
+  });
+}
+
 async function shutdown(): Promise<void> {
-  server.close();
+  await closeHttpServer();
   await manager.shutdown();
 }
-process.once("SIGINT", () => void shutdown().finally(() => process.exit(0)));
-process.once("SIGTERM", () => void shutdown().finally(() => process.exit(0)));
+
+function handleShutdown(signal: "SIGINT" | "SIGTERM"): void {
+  void shutdown().then(
+    () => process.exit(0),
+    error => {
+      process.stderr.write(`GamePilot Worker shutdown failed after ${signal}: ${error instanceof Error ? error.message : "unknown error"}\n`);
+      process.exit(1);
+    }
+  );
+}
+
+process.once("SIGINT", () => handleShutdown("SIGINT"));
+process.once("SIGTERM", () => handleShutdown("SIGTERM"));
