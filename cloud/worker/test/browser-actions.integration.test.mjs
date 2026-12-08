@@ -288,6 +288,9 @@ test("a crashed Chromium tab is removed and another tab remains usable", { timeo
     // Page crash event. Do not detach after a renderer crash: the target may
     // already be gone, and CDP detach can remain pending until context cleanup.
     pageCdp = await capturedContext.newCDPSession(crashedPage);
+    // Inspector events are opt-in on a raw CDP session. Without enabling the
+    // domain, targetCrashed is not delivered even when the renderer exits.
+    await pageCdp.send("Inspector.enable");
     let commandError;
     const targetCrashed = new Promise(resolve => {
       pageCdp.once("Inspector.targetCrashed", resolve);
