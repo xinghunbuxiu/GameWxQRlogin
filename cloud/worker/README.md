@@ -51,7 +51,7 @@ A first-pass deployment stack is provided in `cloud/deploy/compose.yaml`:
 
 - The Gateway and Worker share an internal-only Docker network; neither has a direct Internet route.
 - The Worker browser processes use `GAMEPILOT_EGRESS_PROXY` (required when `NODE_ENV=production`) and send HTTPS CONNECT traffic through the Squid proxy. The Worker does not resolve public hostnames itself; Squid performs DNS resolution and destination-IP filtering.
-- Only the proxy is attached to the external Docker bridge. Squid denies non-CONNECT traffic, non-443 ports and destination ranges for private, loopback, link-local, metadata, documentation, multicast and other special-use networks.
+- Only the proxy is attached to the external Docker bridge. Compose `gw_priority` explicitly selects the `internet` network as its default gateway and leaves `control` at lower priority. Squid denies non-CONNECT traffic, non-443 ports and destination ranges for private, loopback, link-local, metadata, documentation, multicast and other special-use networks.
 - The Gateway is published only on host loopback at `127.0.0.1:4319`; terminate HTTPS at a trusted reverse proxy and preserve the original Host/Origin relationship.
 - Worker and Gateway run as unprivileged users with read-only root filesystems, dropped Linux capabilities, no-new-privileges, process/memory/CPU limits and temporary writable filesystems. Trace/screenshot artifacts use a private named volume.
 
