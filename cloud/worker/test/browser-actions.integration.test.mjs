@@ -283,8 +283,14 @@ test("a crashed Chromium tab is removed and another tab remains usable", { timeo
     const survivingTab = await manager.createTab(session.sessionId);
     const crashEvent = new Promise(resolve => crashedPage.once("crash", resolve));
     const cdp = await capturedContext.newCDPSession(crashedPage);
-    await cdp.send("Page.crash");
-    await crashEvent;
+    // Page.crash terminates the renderer before Chromium can always send
+    // the CDP command response. Do not await that response; the Playwright
+    // page "crash" event is the observable completion signal.
+    void cdp.send("Page.crash").catch(() => undefined);
+    await Promise.race([
+      crashEvent,
+      new Promise((_, reject) => setTimeout(() => reject(new Error("Chromium page crash event was not emitted")), 10_000))
+    ]);
     await cdp.detach().catch(() => undefined);
 
     let remaining = [];
