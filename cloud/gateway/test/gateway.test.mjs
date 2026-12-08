@@ -96,4 +96,19 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   assert.equal(logout.status, 200);
   const afterLogout = await fetch(base + "/api/gamepilot/sessions", { headers: { cookie } });
   assert.equal(afterLogout.status, 401);
+
+  for (let i = 0; i < 8; i++) {
+    const attempt = await fetch(base + "/api/auth/login", {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ password: "wrong" })
+    });
+    assert.equal(attempt.status, 401, `failed login attempt ${i + 1} should be counted`);
+  }
+  const lockedOut = await fetch(base + "/api/auth/login", {
+    method: "POST",
+    headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify({ password: "admin-password" })
+  });
+  assert.equal(lockedOut.status, 429, "the ninth attempt must be rate limited");
 });
