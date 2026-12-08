@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { after, test } from "node:test";
-import { SessionManager } from "../dist/session-manager.js";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createDeviceContext, SessionManager } from "../dist/session-manager.js";
 import { chromium } from "playwright";
 
 const html = `<!doctype html>
@@ -231,5 +234,33 @@ test("concurrent creates respect session capacity", { timeout: 120_000 }, async 
     assert.ok(results.filter(item => item.status === "rejected").every(item => /capacity/.test(item.reason?.message ?? "")));
   } finally {
     await manager.shutdown();
+  }
+});
+
+
+test("failed session setup closes its context and removes partial artifacts", { timeout: 120_000 }, async () => {
+  const validator = async input => ({ ok: true, url: new URL(input) });
+  const artifactRoot = await mkdtemp(join(tmpdir(), "gamepilot-create-cleanup-"));
+  let contextClosed = false;
+  const contextFactory = async (browser, profile) => {
+    const context = await createDeviceContext(browser, profile);
+    const originalClose = context.close.bind(context);
+    context.close = async () => {
+      contextClosed = true;
+      await originalClose();
+    };
+    context.newPage = async () => {
+      throw new Error("injected page creation failure");
+    };
+    return context;
+  };
+  const manager = new SessionManager(validator, contextFactory, artifactRoot);
+  try {
+    await assert.rejects(() => manager.create("android"), /injected page creation failure/);
+    assert.equal(contextClosed, true, "context must be closed after setup failure");
+    assert.deepEqual(await readdir(artifactRoot), [], "partial trace/artifact directory must be removed");
+  } finally {
+    await manager.shutdown();
+    await rm(artifactRoot, { recursive: true, force: true });
   }
 });
