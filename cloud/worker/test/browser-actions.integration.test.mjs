@@ -264,3 +264,43 @@ test("failed session setup closes its context and removes partial artifacts", { 
     await rm(artifactRoot, { recursive: true, force: true });
   }
 });
+
+
+test("a crashed Chromium tab is removed and another tab remains usable", { timeout: 120_000 }, async () => {
+  const validator = async input => ({ ok: true, url: new URL(input) });
+  let capturedContext;
+  const contextFactory = async (browser, profile) => {
+    capturedContext = await createDeviceContext(browser, profile);
+    return capturedContext;
+  };
+  const manager = new SessionManager(validator, contextFactory);
+  let session;
+  try {
+    session = await manager.create("android");
+    const tabs = await manager.listTabs(session.sessionId);
+    assert.equal(tabs.length, 1);
+    const crashedPage = capturedContext.pages()[0];
+    const survivingTab = await manager.createTab(session.sessionId);
+    const crashEvent = new Promise(resolve => crashedPage.once("crash", resolve));
+    const cdp = await capturedContext.newCDPSession(crashedPage);
+    await cdp.send("Page.crash");
+    await crashEvent;
+    await cdp.detach().catch(() => undefined);
+
+    let remaining = [];
+    for (let i = 0; i < 40; i++) {
+      remaining = await manager.listTabs(session.sessionId);
+      if (remaining.length === 1) break;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.equal(remaining.length, 1, "crashed tab must be removed from the session registry");
+    assert.equal(remaining[0].tabId, survivingTab.tabId);
+    assert.equal(remaining[0].active, true, "active tab must fall back to a surviving page");
+
+    const navigation = await manager.navigate(session.sessionId, fixtureUrl);
+    assert.equal(navigation.outcome, "success", "the surviving tab must remain usable");
+  } finally {
+    if (session) await manager.close(session.sessionId);
+    await manager.shutdown();
+  }
+});
