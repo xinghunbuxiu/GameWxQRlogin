@@ -105,6 +105,10 @@ test("tab creation registration and active-tab fallback remain deterministic", {
     assert.equal(tabs.find(tab => tab.tabId === third.tabId)?.active, true);
 
     await manager.activateTab(session.sessionId, second.tabId);
+    const activePageHasFocus = await manager.executeAction(session.sessionId, {
+      type: "wait", selector: "body"
+    });
+    assert.equal(activePageHasFocus.outcome, "success", "activated tab remains actionable");
     await manager.closeTab(session.sessionId, first.tabId);
     tabs = await manager.listTabs(session.sessionId);
     assert.equal(tabs.find(tab => tab.tabId === second.tabId)?.active, true,
