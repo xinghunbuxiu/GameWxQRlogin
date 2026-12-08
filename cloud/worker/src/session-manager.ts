@@ -63,12 +63,17 @@ function safeUrlLabel(input: string): string {
 
 export class SessionManager {
   private readonly sessions = new Map<string, ActiveSession>();
+  private pendingCreates = 0;
   private browserPromises = new Map<"chromium" | "webkit", Promise<Browser>>();
 
   constructor(private readonly urlValidator: typeof validateExternalUrl = validateExternalUrl) {}
 
   async create(profile: DeviceProfile): Promise<SessionSummary> {
-    if (this.sessions.size >= MAX_ACTIVE_SESSIONS) throw new Error("worker session capacity reached");
+    if (this.sessions.size + this.pendingCreates >= MAX_ACTIVE_SESSIONS) {
+      throw new Error("worker session capacity reached");
+    }
+    this.pendingCreates += 1;
+    try {
     const engine = profile === "android" ? "chromium" : "webkit";
     const browser = await this.getBrowser(engine);
     const context = await createDeviceContext(browser, profile);
@@ -128,6 +133,9 @@ export class SessionManager {
       ...summary, browser, context, pages, pageIds, activePageId, registerPage, artifactDirectory, events: [], sequence: 0
     });
     return summary;
+    } finally {
+      this.pendingCreates -= 1;
+    }
   }
 
   async navigate(sessionId: string, input: string): Promise<TimelineEvent> {
