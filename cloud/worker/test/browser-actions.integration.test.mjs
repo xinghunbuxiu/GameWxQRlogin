@@ -268,7 +268,11 @@ test("failed session setup closes its context and removes partial artifacts", { 
 
 test("a crashed Chromium tab is removed and another tab remains usable", { timeout: 120_000 }, async () => {
   const validator = async input => ({ ok: true, url: new URL(input) });
-  const contextFactory = async (browser, profile) => createDeviceContext(browser, profile);
+  let capturedContext;
+  const contextFactory = async (browser, profile) => {
+    capturedContext = await createDeviceContext(browser, profile);
+    return capturedContext;
+  };
   const manager = new SessionManager(validator, contextFactory);
   let session;
   try {
