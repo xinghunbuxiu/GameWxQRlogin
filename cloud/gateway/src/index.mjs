@@ -86,6 +86,14 @@ async function callWorker(path, method, body) {
   const data = await response.json().catch(() => ({ error: "invalid worker response" }));
   return { status: response.status, data };
 }
+async function callSessionWorker(sessionId, path, method, body) {
+  const result = await callWorker(path, method, body);
+  if (result.status === 404) {
+    ownedSessions.delete(sessionId);
+    screenshotLastCapture.delete(sessionId);
+  }
+  return result;
+}
 async function callWorkerImage(path) {
   const response = await fetch(workerUrl + path, {
     method: "GET",
@@ -179,8 +187,23 @@ const server = createServer(async (req, res) => {
   }
 
   if (req.method === "GET" && url.pathname === "/api/gamepilot/sessions") {
-    const sessions = [...ownedSessions.entries()].filter(([, value]) => value.user === user).map(([sessionId, value]) => ({ sessionId, ...value }));
-    return json(res, 200, { sessions });
+    try {
+      const inventory = await callWorker("/v1/sessions", "GET");
+      if (inventory.status !== 200 || !Array.isArray(inventory.data.sessions)) {
+        return json(res, inventory.status >= 400 ? inventory.status : 502, inventory.data);
+      }
+      const activeIds = new Set(inventory.data.sessions.map(session => session?.sessionId).filter(id => typeof id === "string"));
+      for (const sessionId of ownedSessions.keys()) {
+        if (!activeIds.has(sessionId)) {
+          ownedSessions.delete(sessionId);
+          screenshotLastCapture.delete(sessionId);
+        }
+      }
+      const sessions = [...ownedSessions.entries()]
+        .filter(([, value]) => value.user === user)
+        .map(([sessionId, value]) => ({ sessionId, ...value }));
+      return json(res, 200, { sessions });
+    } catch (error) { return json(res, 502, { error: error.message }); }
   }
 
   const screenshotMatch = url.pathname.match(/^\/api\/gamepilot\/sessions\/([0-9a-f-]{36})\/screenshot$/i);
@@ -208,9 +231,9 @@ const server = createServer(async (req, res) => {
     const ownership = ownedSessions.get(id);
     if (!ownership || ownership.user !== user) return json(res, 404, { error: "session not found" });
     try {
-      if (tabsMatch && req.method === "GET") { const result = await callWorker(`/v1/sessions/${id}/tabs`, "GET"); return json(res, result.status, result.data); }
-      if (tabsMatch && req.method === "POST") { const result = await callWorker(`/v1/sessions/${id}/tabs`, "POST"); return json(res, result.status, result.data); }
-      if (tabMatch && req.method === "POST") { const result = await callWorker(`/v1/sessions/${id}/tabs/${tabMatch[2]}/${tabMatch[3]}`, "POST"); return json(res, result.status, result.data); }
+      if (tabsMatch && req.method === "GET") { const result = await callSessionWorker(id, `/v1/sessions/${id}/tabs`, "GET"); return json(res, result.status, result.data); }
+      if (tabsMatch && req.method === "POST") { const result = await callSessionWorker(id, `/v1/sessions/${id}/tabs`, "POST"); return json(res, result.status, result.data); }
+      if (tabMatch && req.method === "POST") { const result = await callSessionWorker(id, `/v1/sessions/${id}/tabs/${tabMatch[2]}/${tabMatch[3]}`, "POST"); return json(res, result.status, result.data); }
     } catch (error) { return json(res, 502, { error: error.message }); }
   }
   const session = sessionIdFrom(url.pathname);
@@ -220,24 +243,24 @@ const server = createServer(async (req, res) => {
     try {
       if (!session.suffix && req.method === "POST") {
         const body = await bodyJson(req);
-        const result = await callWorker(`/v1/sessions/${session.id}`, "POST", body);
+        const result = await callSessionWorker(session.id, `/v1/sessions/${session.id}`, "POST", body);
         return json(res, result.status, result.data);
       }
       if ((session.suffix === "back" || session.suffix === "forward") && req.method === "POST") {
-        const result = await callWorker("/v1/sessions/" + session.id + "/" + session.suffix, "POST");
+        const result = await callSessionWorker(session.id, "/v1/sessions/" + session.id + "/" + session.suffix, "POST");
         return json(res, result.status, result.data);
       }
       if (session.suffix === "events" && req.method === "GET") {
-        const result = await callWorker(`/v1/sessions/${session.id}/events`, "GET");
+        const result = await callSessionWorker(session.id, `/v1/sessions/${session.id}/events`, "GET");
         return json(res, result.status, result.data);
       }
       if (session.suffix === "actions" && req.method === "POST") {
         const body = await bodyJson(req);
-        const result = await callWorker(`/v1/sessions/${session.id}/actions`, "POST", body);
+        const result = await callSessionWorker(session.id, `/v1/sessions/${session.id}/actions`, "POST", body);
         return json(res, result.status, result.data);
       }
       if (session.suffix === "close" && req.method === "POST") {
-        const result = await callWorker(`/v1/sessions/${session.id}/close`, "POST");
+        const result = await callSessionWorker(session.id, `/v1/sessions/${session.id}/close`, "POST");
         if (result.status >= 200 && result.status < 300) { ownedSessions.delete(session.id); screenshotLastCapture.delete(session.id); }
         return json(res, result.status, result.data);
       }
