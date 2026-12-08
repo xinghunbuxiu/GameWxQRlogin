@@ -269,37 +269,44 @@ test("failed session setup closes its context and removes partial artifacts", { 
 test("a crashed Chromium tab is removed and another tab remains usable", { timeout: 120_000 }, async () => {
   const validator = async input => ({ ok: true, url: new URL(input) });
   let capturedContext;
+  let capturedBrowser;
   const contextFactory = async (browser, profile) => {
+    capturedBrowser = browser;
     capturedContext = await createDeviceContext(browser, profile);
     return capturedContext;
   };
   const manager = new SessionManager(validator, contextFactory);
   let session;
+  let browserCdp;
   try {
     session = await manager.create("android");
-    const tabs = await manager.listTabs(session.sessionId);
-    assert.equal(tabs.length, 1);
+    const initialTabs = await manager.listTabs(session.sessionId);
+    assert.equal(initialTabs.length, 1);
     const crashedPage = capturedContext.pages()[0];
-    // Start with a committed document before navigating to Chromium's
-    // renderer-crash URL. This follows Playwright's own Chromium crash-test
-    // pattern; an untouched about:blank page is not a reliable trigger.
-    await crashedPage.goto(fixtureUrl);
+    const crashUrl = `${fixtureUrl}?crash-target=1`;
+    const initialNavigation = await manager.navigate(session.sessionId, crashUrl);
+    assert.equal(initialNavigation.outcome, "success");
     const survivingTab = await manager.createTab(session.sessionId);
+
+    // Use the browser-level Target domain to terminate this exact renderer.
+    // Target.crashTarget returns independently of the renderer's shutdown;
+    // unlike navigating to chrome://crash, this does not depend on an
+    // internal URL being enabled by the headless Chromium build.
+    browserCdp = await capturedBrowser.newBrowserCDPSession();
+    const targets = await browserCdp.send("Target.getTargets");
+    const target = targets.targetInfos.find(info =>
+      info.type === "page" && info.url === crashUrl
+    );
+    assert.ok(target, "the crash candidate must be discoverable as a page target");
     const crashEvent = new Promise(resolve => crashedPage.once("crash", resolve));
-    // Do not await goto(): the navigation itself may reject or remain pending
-    // while the renderer is being terminated.
-    void crashedPage.goto("chrome://crash").catch(() => undefined);
-    let crashTimer;
-    try {
-      await Promise.race([
-        crashEvent,
-        new Promise((_, reject) => {
-          crashTimer = setTimeout(() => reject(new Error("Chromium page crash event was not emitted")), 10_000);
-        })
-      ]);
-    } finally {
-      clearTimeout(crashTimer);
-    }
+    await browserCdp.send("Target.crashTarget", { targetId: target.targetId });
+    await Promise.race([
+      crashEvent,
+      new Promise((_, reject) => setTimeout(
+        () => reject(new Error("Chromium page crash event was not emitted")),
+        10_000
+      ))
+    ]);
 
     let remaining = [];
     for (let i = 0; i < 40; i++) {
@@ -314,6 +321,7 @@ test("a crashed Chromium tab is removed and another tab remains usable", { timeo
     const navigation = await manager.navigate(session.sessionId, fixtureUrl);
     assert.equal(navigation.outcome, "success", "the surviving tab must remain usable");
   } finally {
+    await browserCdp?.detach().catch(() => undefined);
     if (session) await manager.close(session.sessionId);
     await manager.shutdown();
   }
