@@ -309,6 +309,8 @@ test("a crashed Chromium tab is removed and another tab remains usable", { timeo
           );
         })
       ]);
+      clearTimeout(crashTimer);
+      crashTimer = undefined;
       await Promise.race([
         pageCrashed,
         new Promise((_, reject) => {
