@@ -89,7 +89,9 @@ export class SessionManager {
       artifactDirectory = resolve(this.artifactRoot, sessionId);
 
       await mkdir(artifactDirectory, { recursive: true, mode: 0o700 });
-      await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
+      // Renderer crashes can race Playwright's trace screencast-frame acknowledgements.
+      // Keep DOM snapshots and sources; screenshots are captured explicitly by the Worker.
+      await context.tracing.start({ screenshots: false, snapshots: true, sources: true });
       tracingStarted = true;
 
       // Revalidate every HTTP(S) request, including redirects and subresources.
