@@ -142,6 +142,7 @@ jobs:
 
   worker-runtime-tests:
     runs-on: ubuntu-24.04
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: cloud/worker
@@ -152,8 +153,15 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: cloud/worker/package.json
+      - name: Cache Playwright browser binaries
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-1.57.0
       - run: npm install --no-audit --no-fund
-      - run: npx playwright install --with-deps chromium webkit
+      - name: Install Playwright browsers and system dependencies
+        run: npx playwright install --with-deps chromium webkit
+        timeout-minutes: 20
       - run: npm test
 
   console-build:
