@@ -56,6 +56,8 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   const base = `http://127.0.0.1:${gatewayPort}`;
   await waitFor(base + "/health", gateway);
   const origin = base;
+  const wrongSchemeLogin = await fetch(base + "/api/auth/login", { method: "POST", headers: { origin: base.replace("http://", "https://"), "content-type": "application/json" }, body: JSON.stringify({ password: "admin-password" }) });
+  assert.equal(wrongSchemeLogin.status, 403, "same host with a different origin scheme must be rejected");
   const unauth = await fetch(base + "/api/gamepilot/sessions");
   assert.equal(unauth.status, 401);
   const badLogin = await fetch(base + "/api/auth/login", { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ password: "wrong" }) });
