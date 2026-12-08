@@ -86,11 +86,16 @@ async function callWorker(path, method, body) {
   const data = await response.json().catch(() => ({ error: "invalid worker response" }));
   return { status: response.status, data };
 }
+function clearSessionOwnership(sessionId) {
+  ownedSessions.delete(sessionId);
+  screenshotLastCapture.delete(sessionId);
+}
 async function callSessionWorker(sessionId, path, method, body) {
   const result = await callWorker(path, method, body);
-  if (result.status === 404) {
-    ownedSessions.delete(sessionId);
-    screenshotLastCapture.delete(sessionId);
+  // A missing tab is not a missing session. Only the Worker session-level
+  // 404 is authoritative enough to revoke the Gateway ownership record.
+  if (result.status === 404 && result.data?.error === "session not found") {
+    clearSessionOwnership(sessionId);
   }
   return result;
 }
@@ -216,6 +221,7 @@ const server = createServer(async (req, res) => {
     screenshotLastCapture.set(id, Date.now());
     try {
       const result = await callWorkerImage(`/v1/sessions/${id}/screenshot`);
+      if (result.status === 404 && result.data?.error === "session not found") clearSessionOwnership(id);
       if (Buffer.isBuffer(result.data)) {
         res.writeHead(200, { "content-type": result.contentType, "cache-control": "no-store, no-cache, must-revalidate", "x-content-type-options": "nosniff", "content-length": result.data.length });
         return res.end(result.data);
