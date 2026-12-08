@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { chromium, devices, webkit, type Browser, type BrowserContext, type Page } from "playwright";
 import { validateExternalUrl } from "./safe-url.js";
@@ -66,23 +66,32 @@ export class SessionManager {
   private pendingCreates = 0;
   private browserPromises = new Map<"chromium" | "webkit", Promise<Browser>>();
 
-  constructor(private readonly urlValidator: typeof validateExternalUrl = validateExternalUrl) {}
+  constructor(
+    private readonly urlValidator: typeof validateExternalUrl = validateExternalUrl,
+    private readonly contextFactory: typeof createDeviceContext = createDeviceContext,
+    private readonly artifactRoot: string = ARTIFACT_ROOT
+  ) {}
 
   async create(profile: DeviceProfile): Promise<SessionSummary> {
     if (this.sessions.size + this.pendingCreates >= MAX_ACTIVE_SESSIONS) {
       throw new Error("worker session capacity reached");
     }
     this.pendingCreates += 1;
-    try {
-    const engine = profile === "android" ? "chromium" : "webkit";
-    const browser = await this.getBrowser(engine);
-    const context = await createDeviceContext(browser, profile);
-    const sessionId = randomUUID();
-    const artifactDirectory = resolve(ARTIFACT_ROOT, sessionId);
 
+    let context: BrowserContext | undefined;
+    let artifactDirectory: string | undefined;
+    let tracingStarted = false;
     try {
+      const engine = profile === "android" ? "chromium" : "webkit";
+      const browser = await this.getBrowser(engine);
+      context = await this.contextFactory(browser, profile);
+      const sessionId = randomUUID();
+      artifactDirectory = resolve(this.artifactRoot, sessionId);
+
       await mkdir(artifactDirectory, { recursive: true, mode: 0o700 });
       await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
+      tracingStarted = true;
+
       // Revalidate every HTTP(S) request, including redirects and subresources.
       // Network egress firewalling remains mandatory to defeat DNS rebinding.
       await context.route("**/*", async route => {
@@ -100,39 +109,45 @@ export class SessionManager {
       });
       // WebSockets are denied in this prototype to avoid an unfiltered network path.
       await context.routeWebSocket("**/*", route => route.close());
-    } catch (error) {
-      await context.close().catch(() => undefined);
-      throw error;
-    }
 
-    const pages = new Map<string, Page>();
-    const pageIds = new WeakMap<Page, string>();
-    const activePageId = { value: "" };
-    const registerPage = (newPage: Page) => {
-      if (pageIds.has(newPage)) return;
-      if (pages.size >= MAX_TABS_PER_SESSION) {
-        void newPage.close().catch(() => undefined);
-        return;
-      }
-      const tabId = randomUUID();
-      pages.set(tabId, newPage);
-      pageIds.set(newPage, tabId);
-      activePageId.value = tabId;
-      newPage.on("close", () => {
-        pages.delete(tabId);
-        if (activePageId.value === tabId) activePageId.value = [...pages.keys()].at(-1) ?? "";
+      const pages = new Map<string, Page>();
+      const pageIds = new WeakMap<Page, string>();
+      const activePageId = { value: "" };
+      const registerPage = (newPage: Page) => {
+        if (pageIds.has(newPage)) return;
+        if (pages.size >= MAX_TABS_PER_SESSION) {
+          void newPage.close().catch(() => undefined);
+          return;
+        }
+        const tabId = randomUUID();
+        pages.set(tabId, newPage);
+        pageIds.set(newPage, tabId);
+        activePageId.value = tabId;
+        newPage.on("close", () => {
+          pages.delete(tabId);
+          if (activePageId.value === tabId) activePageId.value = [...pages.keys()].at(-1) ?? "";
+        });
+      };
+      context.on("page", registerPage);
+      const page = await context.newPage();
+      registerPage(page);
+
+      const summary: SessionSummary = {
+        sessionId, profile, engine, browserVersion: browser.version(), createdAt: new Date().toISOString()
+      };
+      this.sessions.set(sessionId, {
+        ...summary, browser, context, pages, pageIds, activePageId, registerPage, artifactDirectory, events: [], sequence: 0
       });
-    };
-    context.on("page", registerPage);
-    const page = await context.newPage();
-    registerPage(page);
-    const summary: SessionSummary = {
-      sessionId, profile, engine, browserVersion: browser.version(), createdAt: new Date().toISOString()
-    };
-    this.sessions.set(sessionId, {
-      ...summary, browser, context, pages, pageIds, activePageId, registerPage, artifactDirectory, events: [], sequence: 0
-    });
-    return summary;
+      return summary;
+    } catch (error) {
+      // A failed create must not leave a live context, trace recorder or partial
+      // artifact directory behind. The reservation is released in finally.
+      if (context) {
+        if (tracingStarted) await context.tracing.stop().catch(() => undefined);
+        await context.close().catch(() => undefined);
+      }
+      if (artifactDirectory) await rm(artifactDirectory, { recursive: true, force: true }).catch(() => undefined);
+      throw error;
     } finally {
       this.pendingCreates -= 1;
     }
