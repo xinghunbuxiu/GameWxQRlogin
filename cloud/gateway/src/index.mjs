@@ -109,17 +109,14 @@ function pruneExpiredState(now = Date.now()) {
 function loginAllowed(ip) {
   pruneExpiredState();
   const record = loginAttempts.get(ip);
-  return !record || record.count < 8;
+  return record ? record.count < 8 : loginAttempts.size < maxTrackedLoginIps;
 }
 function recordLoginFailure(ip) {
   const now = Date.now();
   pruneExpiredState(now);
   const old = loginAttempts.get(ip);
   if (!old) {
-    if (loginAttempts.size >= maxTrackedLoginIps) {
-      const oldestIp = loginAttempts.keys().next().value;
-      if (oldestIp !== undefined) loginAttempts.delete(oldestIp);
-    }
+    if (loginAttempts.size >= maxTrackedLoginIps) return;
     loginAttempts.set(ip, { count: 1, startedAt: now });
   } else {
     old.count++;
