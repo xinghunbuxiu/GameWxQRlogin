@@ -123,9 +123,16 @@ export class SessionManager {
         pages.set(tabId, newPage);
         pageIds.set(newPage, tabId);
         activePageId.value = tabId;
-        newPage.on("close", () => {
+        const removePage = () => {
           pages.delete(tabId);
           if (activePageId.value === tabId) activePageId.value = [...pages.keys()].at(-1) ?? "";
+        };
+        newPage.on("close", removePage);
+        newPage.on("crash", () => {
+          // A crashed page must not remain selectable as the active tab.
+          // Other tabs in the same isolated context remain usable.
+          removePage();
+          void newPage.close().catch(() => undefined);
         });
       };
       context.on("page", registerPage);
