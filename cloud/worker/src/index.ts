@@ -65,6 +65,11 @@ const server = createServer(async (req, res) => {
     return;
   }
 
+  if (req.method === "GET" && url.pathname === "/v1/sessions") {
+    send(res, 200, { sessions: manager.listSessions() });
+    return;
+  }
+
   if (req.method === "POST" && url.pathname === "/v1/sessions") {
     try {
       const body = await readJson(req) as { profile?: unknown };
