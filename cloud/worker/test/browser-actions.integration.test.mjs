@@ -288,12 +288,37 @@ test("a crashed Chromium tab is removed and another tab remains usable", { timeo
     // Page crash event. Do not detach after a renderer crash: the target may
     // already be gone, and CDP detach can remain pending until context cleanup.
     pageCdp = await capturedContext.newCDPSession(crashedPage);
-    // Inspector events are opt-in on a raw CDP session. Without enabling the
-    // domain, targetCrashed is not delivered even when the renderer exits.
+    // Observe the page session and the browser target registry independently.
+    // This distinguishes a renderer crash from target destruction or a
+    // debugging-session detach without relying on a single event channel.
+    const browserCdp = await capturedContext.browser().newBrowserCDPSession();
+    await browserCdp.send("Target.setDiscoverTargets", { discover: true });
+    const { targetInfos } = await browserCdp.send("Target.getTargets");
+    const pageTarget = targetInfos.find(target =>
+      target.type === "page" && target.url === fixtureUrl
+    );
+    assert.ok(pageTarget, "the crashed page must have a browser-level CDP target");
+
     await pageCdp.send("Inspector.enable");
     let commandError;
-    const targetCrashed = new Promise(resolve => {
+    let inspectorDetachReason;
+    let browserCrash;
+    const inspectorTargetCrashed = new Promise(resolve => {
       pageCdp.once("Inspector.targetCrashed", resolve);
+    });
+    const inspectorDetached = new Promise(resolve => {
+      pageCdp.once("Inspector.detached", event => {
+        inspectorDetachReason = event.reason;
+        resolve(event);
+      });
+    });
+    const browserTargetCrashed = new Promise(resolve => {
+      browserCdp.on("Target.targetCrashed", event => {
+        if (event.targetId === pageTarget.targetId) {
+          browserCrash = event;
+          resolve(event);
+        }
+      });
     });
     const pageCrashed = new Promise(resolve => crashedPage.once("crash", resolve));
     void pageCdp.send("Page.crash").catch(error => {
@@ -301,32 +326,41 @@ test("a crashed Chromium tab is removed and another tab remains usable", { timeo
     });
     let crashTimer;
     try {
-      await Promise.race([
-        targetCrashed,
+      const crashSignal = await Promise.race([
+        inspectorTargetCrashed.then(event => ({ source: "Inspector.targetCrashed", event })),
+        browserTargetCrashed.then(event => ({ source: "Target.targetCrashed", event })),
+        inspectorDetached.then(event => ({ source: "Inspector.detached", event })),
         new Promise((_, reject) => {
           crashTimer = setTimeout(
             () => reject(new Error(
-              `Chromium renderer crash was not observed; Page.crash command: ${commandError ?? "pending"}`
+              `Chromium renderer crash was not observed; Page.crash command: ${commandError ?? "pending"}; ` +
+              `Inspector.detached: ${inspectorDetachReason ?? "not observed"}; ` +
+              `Target.targetCrashed: ${browserCrash ? JSON.stringify(browserCrash) : "not observed"}`
             )),
             10_000
           );
         })
       ]);
+      assert.notEqual(crashSignal.source, "Inspector.detached",
+        `CDP session detached before crash notification: ${inspectorDetachReason}`);
       clearTimeout(crashTimer);
       crashTimer = undefined;
       await Promise.race([
         pageCrashed,
         new Promise((_, reject) => {
           crashTimer = setTimeout(
-            () => reject(new Error("Playwright Page crash event did not follow Inspector.targetCrashed")),
+            () => reject(new Error(
+              `Playwright Page crash event did not follow ${crashSignal.source}`
+            )),
             5_000
           );
         })
       ]);
     } finally {
       clearTimeout(crashTimer);
-      // Session/context teardown owns CDP cleanup after the renderer exits.
+      // Session/context teardown owns page-session cleanup after renderer exit.
       pageCdp = undefined;
+      await browserCdp.detach().catch(() => undefined);
     }
 
     let remaining = [];
