@@ -49,8 +49,12 @@ function decodeCookie(req) {
 function readCookie(req) { return decodeCookie(req)?.user ?? null; }
 function sameOrigin(req) {
   const origin = req.headers.origin;
-  if (!origin) return false;
-  try { return new URL(origin).host === req.headers.host; } catch { return false; }
+  if (!origin || !req.headers.host) return false;
+  try {
+    const parsed = new URL(origin);
+    const expectedProtocol = secureCookie ? "https:" : "http:";
+    return parsed.protocol === expectedProtocol && parsed.host === req.headers.host;
+  } catch { return false; }
 }
 async function bodyJson(req) {
   let size = 0; const chunks = [];
