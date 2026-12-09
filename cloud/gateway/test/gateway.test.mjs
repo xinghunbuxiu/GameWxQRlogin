@@ -60,6 +60,8 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   t.after(async () => { gateway.kill("SIGTERM"); worker.close(); });
   const base = `http://127.0.0.1:${gatewayPort}`;
   await waitFor(base + "/health", gateway);
+  const health = await fetch(base + "/health");
+  assert.equal((await health.json()).service, "lixh-browser-gateway");
   const origin = base;
   const wrongSchemeLogin = await fetch(base + "/api/auth/login", { method: "POST", headers: { origin: base.replace("http://", "https://"), "content-type": "application/json" }, body: JSON.stringify({ password: "admin-password" }) });
   assert.equal(wrongSchemeLogin.status, 403, "same host with a different origin scheme must be rejected");
@@ -69,6 +71,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   assert.equal(badLogin.status, 401);
   const login = await fetch(base + "/api/auth/login", { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ password: "admin-password" }) });
   assert.equal(login.status, 200);
+  assert.match(login.headers.get("set-cookie"), /^lixh_browser_console=/);
   const cookie = login.headers.get("set-cookie").split(";")[0];
   const headers = { cookie, origin, "content-type": "application/json" };
   const created = await fetch(base + "/api/lixh-browser/sessions", { method: "POST", headers, body: JSON.stringify({ profile: "android" }) });
