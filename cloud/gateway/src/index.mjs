@@ -4,6 +4,7 @@ import { createAuthStore, authSessionLifetimeSeconds } from "./auth-store.mjs";
 import { createOAuthClientStore } from "./oauth-client-store.mjs";
 import { createOAuthAuthorizationStore } from "./oauth-authorization-store.mjs";
 import { createOAuthTokenStore } from "./oauth-token-store.mjs";
+import { oauthScope, oauthScopes } from "./oauth-scopes.mjs";
 
 const host = process.env.LIXH_BROWSER_GATEWAY_HOST ?? "127.0.0.1";
 const port = Number(process.env.LIXH_BROWSER_GATEWAY_PORT ?? 4319);
@@ -49,25 +50,25 @@ function canonicalOAuthIssuer() {
 }
 function requiredBrowserScope(method, pathname) {
   if (pathname === "/api/lixh-browser/sessions") {
-    if (method === "GET") return "browser.sessions.read";
-    if (method === "POST") return "browser.sessions.create";
+    if (method === "GET") return oauthScope.sessionsRead;
+    if (method === "POST") return oauthScope.sessionsCreate;
     return null;
   }
   if (method === "GET" && /^\/api\/lixh-browser\/sessions\/[0-9a-f-]{36}\/screenshot$/i.test(pathname)) {
-    return "browser.sessions.read";
+    return oauthScope.sessionsRead;
   }
   if (method === "GET" && /^\/api\/lixh-browser\/sessions\/[0-9a-f-]{36}\/tabs$/i.test(pathname)) {
-    return "browser.sessions.read";
+    return oauthScope.sessionsRead;
   }
   if (method === "POST" && /^\/api\/lixh-browser\/sessions\/[0-9a-f-]{36}\/tabs(?:\/[0-9a-f-]{36}\/(?:activate|close))?$/i.test(pathname)) {
-    return "browser.sessions.control";
+    return oauthScope.sessionsControl;
   }
   const session = sessionIdFrom(pathname);
   if (!session) return null;
-  if (session.suffix === "close" && method === "POST") return "browser.sessions.close";
-  if (session.suffix === "events" && method === "GET") return "browser.sessions.read";
+  if (session.suffix === "close" && method === "POST") return oauthScope.sessionsClose;
+  if (session.suffix === "events" && method === "GET") return oauthScope.sessionsRead;
   if (["actions", "back", "forward", ""].includes(session.suffix) && method === "POST") {
-    return "browser.sessions.control";
+    return oauthScope.sessionsControl;
   }
   return null;
 }
@@ -254,10 +255,7 @@ const server = createServer(async (req, res) => {
   )) {
     const issuer = canonicalOAuthIssuer();
     if (!issuer || !resourceAudience) return json(res, 503, { error: "OAuth metadata is not configured" });
-    const scopes = [
-      "browser.sessions.read", "browser.sessions.create", "browser.sessions.control",
-      "browser.sessions.close", "browser.artifacts.read"
-    ];
+    const scopes = oauthScopes;
     if (url.pathname === "/.well-known/oauth-authorization-server") {
       return json(res, 200, {
         issuer,
