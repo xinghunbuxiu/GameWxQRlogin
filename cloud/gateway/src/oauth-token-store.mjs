@@ -74,7 +74,7 @@ export function createOAuthTokenStore(pool) {
       return { id: client.id, type: client.client_type };
     },
 
-    async exchangeAuthorizationCode({ code, clientId, redirectUri, codeVerifier }) {
+    async exchangeAuthorizationCode({ code, clientId, redirectUri, codeVerifier, resource }) {
       if (typeof code !== "string" || !code || typeof redirectUri !== "string") throw invalidGrant();
       const connection = await pool.connect();
       try {
@@ -93,7 +93,7 @@ export function createOAuthTokenStore(pool) {
         const grant = selected.rows[0];
         if (!grant || grant.consumed_at || new Date(grant.expires_at).getTime() <= Date.now()
             || grant.client_status !== "active" || grant.user_status !== "active"
-            || grant.redirect_uri !== redirectUri || grant.code_challenge_method !== "S256"
+            || grant.redirect_uri !== redirectUri || grant.resource !== resource || grant.code_challenge_method !== "S256"
             || !verifyPkce(codeVerifier, grant.code_challenge)) throw invalidGrant();
         const consumed = await connection.query(
           "UPDATE oauth_authorization_codes SET consumed_at = now() WHERE code_hash = $1 AND consumed_at IS NULL",
@@ -109,7 +109,7 @@ export function createOAuthTokenStore(pool) {
       } finally { connection.release(); }
     },
 
-    async rotateRefreshToken({ refreshToken, clientId }) {
+    async rotateRefreshToken({ refreshToken, clientId, resource }) {
       if (typeof refreshToken !== "string" || !refreshToken) throw invalidGrant();
       const connection = await pool.connect();
       try {
@@ -144,7 +144,7 @@ export function createOAuthTokenStore(pool) {
           return { error: "invalid_grant" };
         }
         if (grant.revoked_at || new Date(grant.expires_at).getTime() <= Date.now()
-            || grant.client_status !== "active" || grant.user_status !== "active") throw invalidGrant();
+            || grant.client_status !== "active" || grant.user_status !== "active" || grant.resource !== resource) throw invalidGrant();
         const consumed = await connection.query(
           "UPDATE oauth_refresh_tokens SET consumed_at = now() WHERE token_hash = $1 AND consumed_at IS NULL AND revoked_at IS NULL",
           [digest(refreshToken)]
