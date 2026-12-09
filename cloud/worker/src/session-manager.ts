@@ -44,7 +44,7 @@ const NAVIGATION_TIMEOUT_MS = 30_000;
 const ACTION_TIMEOUT_MS = 10_000;
 const MAX_SELECTOR_LENGTH = 256;
 const MAX_INPUT_LENGTH = 2_048;
-const ARTIFACT_ROOT = resolve(process.env.GAMEPILOT_ARTIFACT_DIR ?? "./private-artifacts");
+const ARTIFACT_ROOT = resolve(process.env.LIXH_BROWSER_ARTIFACT_DIR ?? "./private-artifacts");
 
 export async function createDeviceContext(browser: Browser, profile: DeviceProfile): Promise<BrowserContext> {
   const descriptor = profile === "android" ? devices["Pixel 7"] : devices["iPhone 13"];
@@ -483,9 +483,9 @@ export class SessionManager {
   private getBrowser(engine: "chromium" | "webkit"): Promise<Browser> {
     const existing = this.browserPromises.get(engine);
     if (existing) return existing;
-    const proxyServer = process.env.GAMEPILOT_EGRESS_PROXY;
+    const proxyServer = process.env.LIXH_BROWSER_EGRESS_PROXY;
     if (process.env.NODE_ENV === "production" && !proxyServer) {
-      throw new Error("GAMEPILOT_EGRESS_PROXY is required in production");
+      throw new Error("LIXH_BROWSER_EGRESS_PROXY is required in production");
     }
     const pending = (engine === "chromium" ? chromium : webkit).launch({
       headless: true,
