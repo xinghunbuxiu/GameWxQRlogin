@@ -14,6 +14,9 @@ export function loadConfig(env = process.env) {
       || issuer.pathname !== "/" || issuer.search || issuer.hash) {
     throw new Error("LIXH_BROWSER_MCP_OAUTH_ISSUER must be a canonical HTTPS origin");
   }
+  if (resourceUri.origin !== issuer.origin) {
+    throw new Error("MCP resource URI and OAuth issuer must share the public origin");
+  }
   const port = Number(env.LIXH_BROWSER_MCP_PORT ?? 4320);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("LIXH_BROWSER_MCP_PORT must be a valid TCP port");
   return Object.freeze({
