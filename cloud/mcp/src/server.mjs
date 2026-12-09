@@ -1,4 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { registerBrowserTools } from "./tools.mjs";
 
 export function createMcpServer({ gateway, accessToken }) {
