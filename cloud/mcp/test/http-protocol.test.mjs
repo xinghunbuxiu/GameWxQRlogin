@@ -1,0 +1,46 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { createMcpHandler } from "@modelcontextprotocol/server";
+import { createMcpServer } from "../src/server.mjs";
+
+const accessToken = "C".repeat(43);
+
+test("serves tools over real Streamable HTTP using the official MCP client", async () => {
+  const calls = [];
+  const gateway = {
+    async request(input) {
+      calls.push(input);
+      return { kind: "json", data: { sessions: [] } };
+    }
+  };
+  const handler = createMcpHandler(({ requestInfo }) => {
+    const authorization = requestInfo.headers.get("authorization") ?? "";
+    const token = authorization.replace(/^Bearer /i, "");
+    return createMcpServer({ gateway, accessToken: token });
+  }, { responseMode: "json" });
+
+  const transport = new StreamableHTTPClientTransport(new URL("http://mcp.test/mcp"), {
+    requestInit: { headers: { authorization: `Bearer ${accessToken}` } },
+    fetch: (url, init) => handler.fetch(new Request(url, init))
+  });
+  const client = new Client(
+    { name: "lixh-http-protocol-test", version: "1.0.0" },
+    { versionNegotiation: { mode: "auto" } }
+  );
+
+  try {
+    await client.connect(transport);
+    const tools = await client.listTools();
+    assert.equal(tools.tools.length, 13);
+    const result = await client.callTool({ name: "lixh_browser_list_sessions", arguments: {} });
+    assert.equal(result.isError, undefined);
+    assert.deepEqual(JSON.parse(result.content[0].text), { sessions: [] });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].token, accessToken);
+    assert.equal(calls[0].path, "/api/lixh-browser/sessions");
+  } finally {
+    await client.close();
+    await handler.close();
+  }
+});
