@@ -272,7 +272,7 @@ test("a crashed Chromium tab is removed and another tab remains usable", { timeo
   // Chromium inherits the setting, while production browser settings remain
   // unchanged.
   if (process.platform === "linux") {
-    await writeFile("/proc/self/coredump_filter", "0\\n");
+    await writeFile("/proc/self/coredump_filter", "0\n");
   }
   const validator = async input => ({ ok: true, url: new URL(input) });
   let capturedContext;
