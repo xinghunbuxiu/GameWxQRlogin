@@ -1,7 +1,7 @@
 # Lixh Browser Identity and OAuth Architecture
 
 Date: 2026-12-09  
-Status: Architecture decision; implementation not yet complete.
+Status: Architecture decision; PostgreSQL persistence and the first durable identity slice are implemented. OAuth protocol endpoints are not implemented.
 
 ## 1. Decision
 
@@ -71,7 +71,7 @@ A token is valid only when all conditions hold: active user, active client, corr
 
 Migration `cloud/gateway/migrations/0001_identity_authorization.sql` establishes users, OAuth clients, consents, authorization codes, access/refresh tokens, login sessions, browser-session ownership and security audit events.
 
-Before enabling the protocol, add and verify resource-audience and confidential-client credential columns, transactional repositories, migration version tracking and backup/restore tests. A schema file alone does not mean persistence is wired.
+Implemented: PostgreSQL 16 deployment service, checksum-verified migration runner, transaction-safe bootstrap initialization, salted scrypt password hashes, opaque hashed login sessions, durable browser-session ownership and Gateway restart integration coverage. Resource-audience and confidential-client credential columns are present in migration 0002.\n\nNot yet implemented: OAuth protocol endpoints, transactional authorization-code/token repositories, backup/restore verification, complete user lifecycle management, role/permission policy and durable login-rate-limit state. A schema column alone does not mean its corresponding protocol behavior is implemented.
 
 ## 8. Implementation sequence and acceptance gates
 
