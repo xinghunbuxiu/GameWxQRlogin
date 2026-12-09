@@ -277,6 +277,27 @@ const server = createServer(async (req, res) => {
   return json(res, 404, { error: "not found" });
 });
 
-server.listen(port, host, () => process.stdout.write(`Lixh Browser gateway listening on http://${host}:${port}\n`));
-process.once("SIGTERM", () => { clearInterval(cleanupInterval); server.close(); });
-process.once("SIGINT", () => { clearInterval(cleanupInterval); server.close(); });
+await database.migrate();
+server.listen(port, host, () => process.stdout.write(`Lixh Browser gateway listening on http://${host}:${port}\\n`));
+
+async function shutdown() {
+  clearInterval(cleanupInterval);
+  await new Promise((resolve, reject) => {
+    server.close(error => error ? reject(error) : resolve());
+    server.closeIdleConnections();
+  });
+  await database.close();
+}
+
+process.once("SIGTERM", () => {
+  void shutdown().catch(error => {
+    process.stderr.write(`Gateway shutdown failed: ${error instanceof Error ? error.message : "unknown error"}\\n`);
+    process.exitCode = 1;
+  });
+});
+process.once("SIGINT", () => {
+  void shutdown().catch(error => {
+    process.stderr.write(`Gateway shutdown failed: ${error instanceof Error ? error.message : "unknown error"}\\n`);
+    process.exitCode = 1;
+  });
+});
