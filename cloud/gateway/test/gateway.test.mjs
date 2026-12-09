@@ -52,24 +52,31 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   });
   worker.listen(workerPort, "127.0.0.1");
   await once(worker, "listening");
-  const gateway = spawn(process.execPath, ["src/index.mjs"], {
+  const launchGateway = () => spawn(process.execPath, ["src/index.mjs"], {
     cwd: new URL("..", import.meta.url),
     env: { ...process.env, LIXH_BROWSER_GATEWAY_PORT: String(gatewayPort), LIXH_BROWSER_WORKER_URL: `http://127.0.0.1:${workerPort}`, LIXH_BROWSER_WORKER_TOKEN: "worker-secret", LIXH_BROWSER_BOOTSTRAP_USERNAME: "admin", LIXH_BROWSER_BOOTSTRAP_PASSWORD: "admin-password-strong" },
     stdio: "ignore"
   });
-  t.after(async () => { gateway.kill("SIGTERM"); worker.close(); });
+  let gateway = launchGateway();
+  t.after(async () => {
+    if (gateway.exitCode === null) {
+      gateway.kill("SIGTERM");
+      await once(gateway, "exit");
+    }
+    worker.close();
+  });
   const base = `http://127.0.0.1:${gatewayPort}`;
   await waitFor(base + "/health", gateway);
   const health = await fetch(base + "/health");
   assert.equal((await health.json()).service, "lixh-browser-gateway");
   const origin = base;
-  const wrongSchemeLogin = await fetch(base + "/api/auth/login", { method: "POST", headers: { origin: base.replace("http://", "https://"), "content-type": "application/json" }, body: JSON.stringify({ password: "admin-password" }) });
+  const wrongSchemeLogin = await fetch(base + "/api/auth/login", { method: "POST", headers: { origin: base.replace("http://", "https://"), "content-type": "application/json" }, body: JSON.stringify({ password: "admin-password-strong" }) });
   assert.equal(wrongSchemeLogin.status, 403, "same host with a different origin scheme must be rejected");
   const unauth = await fetch(base + "/api/lixh-browser/sessions");
   assert.equal(unauth.status, 401);
   const badLogin = await fetch(base + "/api/auth/login", { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ password: "wrong" }) });
   assert.equal(badLogin.status, 401);
-  const login = await fetch(base + "/api/auth/login", { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ password: "admin-password" }) });
+  const login = await fetch(base + "/api/auth/login", { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ password: "admin-password-strong" }) });
   assert.equal(login.status, 200);
   assert.match(login.headers.get("set-cookie"), /^lixh_browser_console=/);
   const cookie = login.headers.get("set-cookie").split(";")[0];
@@ -108,6 +115,17 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   assert.equal(recreated.status, 201);
   const beforeWorkerRestart = await fetch(base + "/api/lixh-browser/sessions", { headers });
   assert.equal((await beforeWorkerRestart.json()).sessions.length, 1);
+
+  gateway.kill("SIGTERM");
+  await once(gateway, "exit");
+  gateway = launchGateway();
+  await waitFor(base + "/health", gateway);
+  const restoredIdentity = await fetch(base + "/api/auth/me", { headers: { cookie } });
+  assert.equal(restoredIdentity.status, 200, "login session must survive Gateway restart");
+  assert.equal((await restoredIdentity.json()).user.username, "admin");
+  const restoredOwnership = await fetch(base + "/api/lixh-browser/sessions", { headers });
+  assert.equal((await restoredOwnership.json()).sessions.length, 1, "browser session ownership must survive Gateway restart");
+
   workerSessions.clear(); // Simulate a Worker restart losing its in-memory sessions.
   const afterWorkerRestart = await fetch(base + "/api/lixh-browser/sessions", { headers });
   assert.equal(afterWorkerRestart.status, 200);
@@ -128,7 +146,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   const lockedOut = await fetch(base + "/api/auth/login", {
     method: "POST",
     headers: { origin, "content-type": "application/json" },
-    body: JSON.stringify({ password: "admin-password" })
+    body: JSON.stringify({ password: "admin-password-strong" })
   });
   assert.equal(lockedOut.status, 429, "the ninth attempt must be rate limited");
 });
