@@ -94,7 +94,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
       clientName: "Integration MCP Client",
       clientType: "public",
       redirectUris: ["https://client.example/callback"],
-      allowedScopes: ["browser.sessions.read", "browser.sessions.create"],
+      allowedScopes: ["browser.sessions.read", "browser.sessions.create", "browser.sessions.control"],
       allowedResources: ["https://resource.example/mcp"]
     })
   });
@@ -253,11 +253,16 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   assert.equal((await created.json()).session.profile, "android");
   const oauthOwnedSessions = await fetch(base + "/api/lixh-browser/sessions", { headers: rotatedHeaders });
   assert.equal((await oauthOwnedSessions.json()).sessions.length, 1, "OAuth subject must resolve to the same durable user ownership");
-  const missingControlScope = await fetch(base + "/api/lixh-browser/sessions/123e4567-e89b-42d3-a456-426614174000/actions", {
-    method: "POST", headers: rotatedHeaders, body: JSON.stringify({ action: "click", selector: "#button" })
+  const oauthControlAction = await fetch(base + "/api/lixh-browser/sessions/123e4567-e89b-42d3-a456-426614174000/actions", {
+    method: "POST", headers: { ...rotatedHeaders, "content-type": "application/json" },
+    body: JSON.stringify({ action: "click", selector: "#button" })
   });
-  assert.equal(missingControlScope.status, 403);
-  assert.equal((await missingControlScope.json()).error, "insufficient_scope");
+  assert.equal(oauthControlAction.status, 200, "server-to-server bearer requests must not require a browser Origin header");
+  const missingCloseScope = await fetch(base + "/api/lixh-browser/sessions/123e4567-e89b-42d3-a456-426614174000/close", {
+    method: "POST", headers: rotatedHeaders
+  });
+  assert.equal(missingCloseScope.status, 403);
+  assert.equal((await missingCloseScope.json()).error, "insufficient_scope");
   const refreshReplay = await exchange({
     grant_type: "refresh_token", client_id: oauthClient.id,
     refresh_token: initialTokens.refresh_token, resource: "https://resource.example/mcp"
