@@ -39,7 +39,7 @@ export function createAuthStore(pool) {
           }
           const passwordHash = await hashPassword(password);
           await client.query(
-            "INSERT INTO app_users (id, username, password_hash) VALUES ($1, $2, $3)",
+            "INSERT INTO app_users (id, username, password_hash, role) VALUES ($1, $2, $3, 'admin')",
             [randomUUID(), username, passwordHash]
           );
         }
@@ -56,13 +56,83 @@ export function createAuthStore(pool) {
 
     async authenticate(username, password) {
       const result = await pool.query(
-        "SELECT id, username, password_hash FROM app_users WHERE username = $1 AND status = 'active'",
+        "SELECT id, username, password_hash, role FROM app_users WHERE username = $1 AND status = 'active'",
         [username]
       );
       if (!result.rowCount || !await verifyPassword(password, result.rows[0].password_hash)) return null;
       const user = result.rows[0];
       await pool.query("UPDATE app_users SET last_login_at = now() WHERE id = $1", [user.id]);
-      return { id: user.id, username: user.username };
+      return { id: user.id, username: user.username, role: user.role };
+    },
+
+    async listUsers() {
+      const result = await pool.query(
+        "SELECT id, username, role, status, created_at, last_login_at FROM app_users ORDER BY created_at, username"
+      );
+      return result.rows;
+    },
+
+    async createUser(username, password, actorUserId) {
+      if (typeof username !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{2,63}$/.test(username)) {
+        throw new Error("Username must be 3-64 characters using letters, numbers, dot, underscore or hyphen");
+      }
+      if (typeof password !== "string" || password.length < 12 || password.length > 1024) {
+        throw new Error("Password must be 12-1024 characters");
+      }
+      const passwordHash = await hashPassword(password);
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const inserted = await client.query(
+          "INSERT INTO app_users (id, username, password_hash, role) VALUES ($1, $2, $3, 'user') RETURNING id, username, role, status, created_at",
+          [randomUUID(), username, passwordHash]
+        );
+        await client.query(
+          "INSERT INTO security_audit_events (actor_user_id, event_type, subject_type, subject_id, outcome) VALUES ($1, 'identity.user.created', 'user', $2, 'success')",
+          [actorUserId, inserted.rows[0].id]
+        );
+        await client.query("COMMIT");
+        return inserted.rows[0];
+      } catch (error) {
+        await client.query("ROLLBACK");
+        if (error.code === "23505") throw new Error("username already exists", { cause: error });
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+
+    async setUserStatus(userId, status, actorUserId) {
+      if (!["active", "disabled", "locked"].includes(status)) throw new Error("Invalid user status");
+      if (userId === actorUserId && status !== "active") throw new Error("Administrators cannot disable their own account");
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const target = await client.query("SELECT id, role, status FROM app_users WHERE id = $1 FOR UPDATE", [userId]);
+        if (!target.rowCount) {
+          await client.query("ROLLBACK");
+          return null;
+        }
+        if (target.rows[0].role === "admin" && status !== "active") {
+          const admins = await client.query("SELECT count(*)::int AS count FROM app_users WHERE role = 'admin' AND status = 'active'");
+          if (admins.rows[0].count <= 1) throw new Error("Cannot disable the last active administrator");
+        }
+        const updated = await client.query(
+          "UPDATE app_users SET status = $2, updated_at = now() WHERE id = $1 RETURNING id, username, role, status",
+          [userId, status]
+        );
+        await client.query(
+          "INSERT INTO security_audit_events (actor_user_id, event_type, subject_type, subject_id, outcome, metadata) VALUES ($1, 'identity.user.status_changed', 'user', $2, 'success', $3::jsonb)",
+          [actorUserId, userId, JSON.stringify({ status })]
+        );
+        await client.query("COMMIT");
+        return updated.rows[0];
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
+      }
     },
 
     async createSession(userId) {
@@ -78,7 +148,7 @@ export function createAuthStore(pool) {
     async findSession(token) {
       if (!token) return null;
       const result = await pool.query(
-        `SELECT u.id, u.username
+        `SELECT u.id, u.username, u.role
          FROM gateway_login_sessions s
          JOIN app_users u ON u.id = s.user_id
          WHERE s.session_hash = $1
