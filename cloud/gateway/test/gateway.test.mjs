@@ -54,7 +54,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   await once(worker, "listening");
   const gateway = spawn(process.execPath, ["src/index.mjs"], {
     cwd: new URL("..", import.meta.url),
-    env: { ...process.env, LIXH_BROWSER_GATEWAY_PORT: String(gatewayPort), LIXH_BROWSER_WORKER_URL: `http://127.0.0.1:${workerPort}`, LIXH_BROWSER_WORKER_TOKEN: "worker-secret", LIXH_BROWSER_CONSOLE_PASSWORD: "admin-password", LIXH_BROWSER_COOKIE_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef" },
+    env: { ...process.env, LIXH_BROWSER_GATEWAY_PORT: String(gatewayPort), LIXH_BROWSER_WORKER_URL: `http://127.0.0.1:${workerPort}`, LIXH_BROWSER_WORKER_TOKEN: "worker-secret", LIXH_BROWSER_BOOTSTRAP_USERNAME: "admin", LIXH_BROWSER_BOOTSTRAP_PASSWORD: "admin-password-strong" },
     stdio: "ignore"
   });
   t.after(async () => { gateway.kill("SIGTERM"); worker.close(); });
