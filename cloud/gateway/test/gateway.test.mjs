@@ -235,6 +235,12 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   assert.equal(initialTokens.expires_in, 900);
   assert.equal(initialTokens.resource, "https://resource.example/mcp");
   const oauthHeaders = { authorization: "Bearer " + initialTokens.access_token };
+  const tokenValidation = await fetch(base + "/api/oauth/validate", { headers: oauthHeaders });
+  assert.equal(tokenValidation.status, 200);
+  const tokenValidationBody = await tokenValidation.json();
+  assert.equal(tokenValidationBody.active, true);
+  assert.equal(tokenValidationBody.resource, "https://resource.example/mcp");
+  assert.ok(tokenValidationBody.scopes.includes("browser.sessions.read"));
   const oauthSessionList = await fetch(base + "/api/lixh-browser/sessions", { headers: oauthHeaders });
   assert.equal(oauthSessionList.status, 200, "a valid audience-bound token with read scope must authorize Gateway APIs");
   assert.deepEqual((await oauthSessionList.json()).sessions, []);
@@ -259,6 +265,8 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
     body: new URLSearchParams({ client_id: oauthClient.id, token: initialTokens.access_token })
   });
   assert.equal(revokedAccess.status, 200);
+  const revokedTokenValidation = await fetch(base + "/api/oauth/validate", { headers: oauthHeaders });
+  assert.equal(revokedTokenValidation.status, 401, "revoked bearer tokens must fail pre-protocol validation");
 
   const created = await fetch(base + "/api/lixh-browser/sessions", { method: "POST", headers, body: JSON.stringify({ profile: "android" }) });
   assert.equal(created.status, 201);
