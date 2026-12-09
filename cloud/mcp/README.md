@@ -1,6 +1,6 @@
 # Lixh Browser MCP Server
 
-Independent MCP Streamable HTTP adapter built on the official MCP TypeScript SDK v2 (2026-07-28 protocol). The service exposes MCP tools but owns no browser runtime, user database, OAuth grant store or Worker credential.
+Independent MCP Streamable HTTP adapter (`lixh-browser-mcp-server`) built on the official MCP TypeScript SDK v2 (2026-07-28 protocol). The service exposes MCP tools but owns no browser runtime, user database, OAuth grant store or Worker credential.
 
 ## Runtime configuration
 
