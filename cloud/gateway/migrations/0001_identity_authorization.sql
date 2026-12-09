@@ -1,5 +1,5 @@
 -- Lixh Browser durable identity and OAuth foundation.
--- Applied by the Gateway migration runner in the next implementation phase.
+-- Applied transactionally by the Gateway migration runner.
 -- PostgreSQL 16+; all timestamps are UTC timestamptz.
 
 CREATE TABLE IF NOT EXISTS app_users (
