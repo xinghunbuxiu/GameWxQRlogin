@@ -13,19 +13,11 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
-    read_only: true
-    tmpfs:
-      - /tmp:size=64m,noexec,nosuid
-      - /var/run/postgresql:size=16m
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
-    pids_limit: 128
+    shm_size: 256m
     mem_limit: 512m
     cpus: 1.0
     networks:
       - control
-
   egress-proxy:
     build:
       context: ../egress
