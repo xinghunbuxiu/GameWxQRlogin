@@ -18,6 +18,7 @@ on:
       - "cloud/worker/**"
       - "cloud/console/**"
       - "cloud/gateway/**"
+      - "cloud/mcp/**"
       - "cloud/egress/**"
       - "cloud/deploy/**"
       - ".github/workflows/lixh-browser-cloud-ci.yml"
