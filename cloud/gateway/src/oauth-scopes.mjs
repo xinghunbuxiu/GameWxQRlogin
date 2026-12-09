@@ -2,8 +2,7 @@ export const oauthScope = Object.freeze({
   sessionsRead: "browser.sessions.read",
   sessionsCreate: "browser.sessions.create",
   sessionsControl: "browser.sessions.control",
-  sessionsClose: "browser.sessions.close",
-  artifactsRead: "browser.artifacts.read"
+  sessionsClose: "browser.sessions.close"
 });
 
 export const oauthScopes = Object.freeze(Object.values(oauthScope));
