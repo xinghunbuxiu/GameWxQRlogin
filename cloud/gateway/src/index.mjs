@@ -9,18 +9,14 @@ const workerToken = process.env.LIXH_BROWSER_WORKER_TOKEN ?? "";
 const database = createDatabase(process.env.LIXH_BROWSER_DATABASE_URL);
 const bootstrapUsername = process.env.LIXH_BROWSER_BOOTSTRAP_USERNAME ?? "admin";
 const bootstrapPassword = process.env.LIXH_BROWSER_BOOTSTRAP_PASSWORD ?? "";
-const cookieSecret = process.env.LIXH_BROWSER_COOKIE_SECRET ?? "";
 const secureCookie = process.env.LIXH_BROWSER_COOKIE_SECURE === "true";
 const cookieName = "lixh_browser_console";
 const loginAttemptTtlMs = 10 * 60 * 1000;
-const maxTrackedAuthSessions = 10_000;
 const maxTrackedLoginIps = 10_000;
 const maxBodyBytes = 8 * 1024;
 const screenshotLastCapture = new Map();
 const loginAttempts = new Map();
 const authStore = createAuthStore(database.pool);
-const screenshotLastCapture = new Map();
-const loginAttempts = new Map();
 
 function json(res, status, body, headers = {}) {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", ...headers });
@@ -113,13 +109,8 @@ function recordLoginFailure(ip) {
     old.count++;
   }
 }
-function equalSecret(a, b) {
-  const aa = Buffer.from(a); const bb = Buffer.from(b);
-  return aa.length === bb.length && aa.length > 0 && timingSafeEqual(aa, bb);
-}
-
-if (!bootstrapPassword || bootstrapPassword.length < 12 || !cookieSecret || !workerToken) {
-  process.stderr.write("Missing required env: LIXH_BROWSER_BOOTSTRAP_PASSWORD (minimum 12 characters), LIXH_BROWSER_COOKIE_SECRET, LIXH_BROWSER_WORKER_TOKEN\\n");
+if (!bootstrapPassword || bootstrapPassword.length < 12 || !workerToken) {
+  process.stderr.write("Missing required env: LIXH_BROWSER_BOOTSTRAP_PASSWORD (minimum 12 characters), LIXH_BROWSER_WORKER_TOKEN\\n");
   process.exit(1);
 }
 
