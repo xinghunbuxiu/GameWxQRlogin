@@ -29,7 +29,6 @@ const mcpHandler = createMcpHandler(({ requestInfo }) => {
   if (!accessToken) throw new Error("Bearer token required");
   return createMcpServer({ gateway, accessToken });
 }, {
-  legacy: "reject",
   responseMode: "json"
 });
 const nodeHandler = toNodeHandler(mcpHandler);
