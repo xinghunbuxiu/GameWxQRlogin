@@ -59,3 +59,28 @@ test("maps Gateway authorization failures to safe client-facing errors", async (
     error => error.status === 403 && /missing the required permission/.test(error.message)
   );
 });
+
+test("validates the token against the Gateway before MCP protocol handling", async () => {
+  let request;
+  const gateway = createGatewayClient({
+    baseUrl: "http://gateway:4319",
+    fetchImpl: async (url, options) => {
+      request = { url: String(url), options };
+      return new Response(JSON.stringify({ active: true, resource: "https://browser.example.com/mcp" }), {
+        status: 200, headers: { "content-type": "application/json" }
+      });
+    }
+  });
+  const result = await gateway.validateToken(token);
+  assert.equal(result.active, true);
+  assert.equal(request.url, "http://gateway:4319/api/oauth/validate");
+  assert.equal(request.options.headers.authorization, `Bearer ${token}`);
+});
+
+test("does not allow invalid or revoked tokens through preflight validation", async () => {
+  const gateway = createGatewayClient({
+    baseUrl: "http://gateway:4319",
+    fetchImpl: async () => new Response(JSON.stringify({ active: false }), { status: 401 })
+  });
+  await assert.rejects(gateway.validateToken(token), error => error.status === 401);
+});
