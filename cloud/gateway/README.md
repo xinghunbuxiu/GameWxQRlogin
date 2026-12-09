@@ -4,6 +4,8 @@ Node.js 22 same-origin BFF for the PC console. It is the only component that sto
 
 ## Required environment
 
+- `LIXH_BROWSER_DATABASE_URL`: PostgreSQL connection string. Required for Gateway startup; migrations run under a PostgreSQL advisory lock and applied migration checksums are immutable.
+
 - `LIXH_BROWSER_CONSOLE_PASSWORD`: first-version single-admin password.
 - `LIXH_BROWSER_COOKIE_SECRET`: long random secret (at least 32 random bytes).
 - `LIXH_BROWSER_WORKER_TOKEN`: must match the Worker token.
