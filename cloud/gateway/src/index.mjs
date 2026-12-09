@@ -13,6 +13,7 @@ const database = createDatabase(process.env.LIXH_BROWSER_DATABASE_URL);
 const bootstrapUsername = process.env.LIXH_BROWSER_BOOTSTRAP_USERNAME ?? "admin";
 const bootstrapPassword = process.env.LIXH_BROWSER_BOOTSTRAP_PASSWORD;
 const secureCookie = process.env.LIXH_BROWSER_COOKIE_SECURE === "true";
+const resourceAudience = process.env.LIXH_BROWSER_RESOURCE_AUDIENCE ?? "";
 const cookieName = "lixh_browser_console";
 const loginAttemptTtlMs = 10 * 60 * 1000;
 const maxTrackedLoginIps = 10_000;
@@ -36,8 +37,48 @@ function cookieToken(req) {
     .find(value => value.startsWith(cookieName + "="))
     ?.slice(cookieName.length + 1) ?? null;
 }
-async function userSession(req) {
-  return authStore.findSession(cookieToken(req));
+function requiredBrowserScope(method, pathname) {
+  if (pathname === "/api/lixh-browser/sessions") {
+    if (method === "GET") return "browser.sessions.read";
+    if (method === "POST") return "browser.sessions.create";
+    return null;
+  }
+  if (method === "GET" && /^\\/api\\/lixh-browser\\/sessions\\/[0-9a-f-]{36}\\/screenshot$/i.test(pathname)) {
+    return "browser.sessions.read";
+  }
+  if (method === "GET" && /^\\/api\\/lixh-browser\\/sessions\\/[0-9a-f-]{36}\\/tabs$/i.test(pathname)) {
+    return "browser.sessions.read";
+  }
+  if (method === "POST" && /^\\/api\\/lixh-browser\\/sessions\\/[0-9a-f-]{36}\\/tabs(?:\\/[0-9a-f-]{36}\\/(?:activate|close))?$/i.test(pathname)) {
+    return "browser.sessions.control";
+  }
+  const session = sessionIdFrom(pathname);
+  if (!session) return null;
+  if (session.suffix === "close" && method === "POST") return "browser.sessions.close";
+  if (session.suffix === "events" && method === "GET") return "browser.sessions.read";
+  if (["actions", "back", "forward", ""].includes(session.suffix) && method === "POST") {
+    return "browser.sessions.control";
+  }
+  return null;
+}
+async function userSession(req, pathname, method) {
+  const cookie = cookieToken(req);
+  if (cookie) {
+    const sessionUser = await authStore.findSession(cookie);
+    if (sessionUser) return sessionUser;
+  }
+  const authorization = req.headers.authorization ?? "";
+  if (!authorization.startsWith("Bearer ") || !resourceAudience) return null;
+  const requiredScope = requiredBrowserScope(method, pathname);
+  if (!requiredScope) return null;
+  const principal = await oauthTokenStore.authenticateAccessToken({
+    token: authorization.slice(7), resource: resourceAudience
+  });
+  if (!principal) return null;
+  if (!principal.scopes.includes(requiredScope)) {
+    return { id: principal.userId, role: "user", authError: "insufficient_scope", requiredScope };
+  }
+  return { id: principal.userId, role: "user", authType: "oauth" };
 }
 function sameOrigin(req) {
   const origin = req.headers.origin;
@@ -238,8 +279,13 @@ const server = createServer(async (req, res) => {
   }
 
   let user;
-  try { user = await userSession(req); }
+  try { user = await userSession(req, url.pathname, req.method); }
   catch { return json(res, 503, { error: "authentication service unavailable" }); }
+  if (user?.authError === "insufficient_scope") {
+    return json(res, 403, { error: "insufficient_scope" }, {
+      "www-authenticate": `Bearer error="insufficient_scope", scope="${user.requiredScope}"`
+    });
+  }
   if (req.method === "GET" && url.pathname === "/api/auth/me") return json(res, 200, { authenticated: !!user, user: user ? { id: user.id, username: user.username, role: user.role } : null });
   if (req.method === "POST" && url.pathname === "/api/auth/logout") {
     if (!sameOrigin(req)) return json(res, 403, { error: "origin check failed" });
