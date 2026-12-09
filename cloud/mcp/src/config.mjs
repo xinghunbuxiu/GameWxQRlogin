@@ -21,6 +21,7 @@ export function loadConfig(env = process.env) {
     port,
     gatewayUrl: gatewayUrl.origin,
     resourceUri: resourceUri.href,
+    resourceOrigin: resourceUri.origin,
     oauthIssuer: issuer.origin,
     endpointPath: "/mcp",
     metadataUrl: new URL("/.well-known/oauth-protected-resource/mcp", issuer).href
