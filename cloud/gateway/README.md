@@ -18,7 +18,7 @@ Start Worker and Gateway as separate processes. The Worker must remain loopback-
 
 ## Security properties and limits
 
-- Signed, HttpOnly, SameSite=Strict, expiring session cookie.
+- Opaque random, HttpOnly, SameSite=Strict, expiring session cookie; only its SHA-256 hash is stored in PostgreSQL.
 - Same-origin check for login, logout and all state-changing API requests.
 - Worker bearer token is only sent by the gateway to the loopback Worker.
 - Session ownership is checked for every session-specific route.
