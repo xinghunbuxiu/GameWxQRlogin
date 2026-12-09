@@ -162,7 +162,7 @@ export function createAuthStore(pool) {
         "UPDATE gateway_login_sessions SET last_seen_at = now() WHERE session_hash = $1",
         [digest(token)]
       );
-      return { id: result.rows[0].id, username: result.rows[0].username };
+      return { id: result.rows[0].id, username: result.rows[0].username, role: result.rows[0].role };
     },
 
     async revokeSession(token) {
