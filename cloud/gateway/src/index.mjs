@@ -85,7 +85,7 @@ async function userSession(req, pathname, method) {
     if (sessionUser) return sessionUser;
   }
   const authorization = req.headers.authorization ?? "";
-  if (!authorization.startsWith("Bearer ") || !resourceAudience) return null;
+  if (!/^Bearer /i.test(authorization) || !resourceAudience) return null;
   const requiredScope = requiredBrowserScope(method, pathname);
   if (!requiredScope) return null;
   const principal = await oauthTokenStore.authenticateAccessToken({
@@ -327,7 +327,7 @@ const server = createServer(async (req, res) => {
 
   if (req.method === "GET" && url.pathname === "/api/oauth/validate") {
     const authorization = req.headers.authorization ?? "";
-    if (!authorization.startsWith("Bearer ") || !resourceAudience) {
+    if (!/^Bearer /i.test(authorization) || !resourceAudience) {
       return json(res, 401, { active: false }, { "www-authenticate": 'Bearer error="invalid_token"' });
     }
     try {
