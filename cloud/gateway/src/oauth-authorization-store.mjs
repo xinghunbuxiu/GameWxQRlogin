@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 
 const authorizationCodeLifetimeSeconds = 300;
+const pendingAuthorizationLifetimeSeconds = 600;
 const supportedScopes = new Set([
   "browser.sessions.read",
   "browser.sessions.create",
@@ -61,46 +62,84 @@ export function createOAuthAuthorizationStore(pool) {
       return validateAuthorizationRequest(input, client);
     },
 
-    async getConsent(userId, clientId) {
-      const result = await pool.query(
-        "SELECT scopes FROM oauth_consents WHERE user_id = $1 AND client_id = $2 AND revoked_at IS NULL",
-        [userId, clientId]
+    async createPendingAuthorization({ userId, clientId, request }) {
+      const requestId = randomBytes(32).toString("base64url");
+      await pool.query(
+        `INSERT INTO oauth_pending_authorizations
+          (request_hash, user_id, client_id, redirect_uri, state, scopes, resource,
+           code_challenge, nonce, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + ($10 * interval '1 second'))`,
+        [hash(requestId), userId, clientId, request.redirectUri, request.state,
+          request.scopes, request.resource, request.codeChallenge, request.nonce,
+          pendingAuthorizationLifetimeSeconds]
       );
-      return result.rows[0]?.scopes ?? [];
+      return requestId;
     },
 
-    async grantConsent({ userId, clientId, scopes, actorUserId }) {
+    async completeConsent({ requestId, userId, decision }) {
+      if (typeof requestId !== "string" || !requestId || !["approve", "deny"].includes(decision)) {
+        throw new Error("invalid_consent_request");
+      }
       const connection = await pool.connect();
       try {
         await connection.query("BEGIN");
+        const selected = await connection.query(
+          `SELECT p.client_id, p.redirect_uri, p.state, p.scopes, p.resource,
+                  p.code_challenge, p.nonce, p.expires_at, p.consumed_at,
+                  c.status AS client_status, u.status AS user_status
+           FROM oauth_pending_authorizations p
+           JOIN oauth_clients c ON c.id = p.client_id
+           JOIN app_users u ON u.id = p.user_id
+           WHERE p.request_hash = $1 AND p.user_id = $2
+           FOR UPDATE OF p, c, u`,
+          [hash(requestId), userId]
+        );
+        const pending = selected.rows[0];
+        if (!pending || pending.consumed_at || new Date(pending.expires_at).getTime() <= Date.now()
+            || pending.client_status !== "active" || pending.user_status !== "active") {
+          throw new Error("invalid_consent_request");
+        }
+        const consumed = await connection.query(
+          "UPDATE oauth_pending_authorizations SET consumed_at = now() WHERE request_hash = $1 AND consumed_at IS NULL",
+          [hash(requestId)]
+        );
+        if (consumed.rowCount !== 1) throw new Error("invalid_consent_request");
+
+        if (decision === "deny") {
+          await connection.query(
+            "INSERT INTO security_audit_events (actor_user_id, client_id, event_type, subject_type, subject_id, outcome) VALUES ($1, $2, 'oauth.consent.denied', 'oauth_consent', $2, 'denied')",
+            [userId, pending.client_id]
+          );
+          await connection.query("COMMIT");
+          return { decision, redirectUri: pending.redirect_uri, state: pending.state };
+        }
+
         await connection.query(
           `INSERT INTO oauth_consents (user_id, client_id, scopes, granted_at, revoked_at)
            VALUES ($1, $2, $3, now(), NULL)
            ON CONFLICT (user_id, client_id) DO UPDATE
              SET scopes = EXCLUDED.scopes, granted_at = now(), revoked_at = NULL`,
-          [userId, clientId, scopes]
+          [userId, pending.client_id, pending.scopes]
         );
         await connection.query(
-          "INSERT INTO security_audit_events (actor_user_id, client_id, event_type, subject_type, subject_id, outcome, metadata) VALUES ($1, $2, 'oauth.consent.granted', 'oauth_consent', $4::text, 'success', $3::jsonb)",
-          [actorUserId, clientId, JSON.stringify({ scopes }), actorUserId]
+          "INSERT INTO security_audit_events (actor_user_id, client_id, event_type, subject_type, subject_id, outcome, metadata) VALUES ($1, $2, 'oauth.consent.granted', 'oauth_consent', $2, 'success', $3::jsonb)",
+          [userId, pending.client_id, JSON.stringify({ scopes: pending.scopes })]
+        );
+        const code = randomBytes(32).toString("base64url");
+        await connection.query(
+          `INSERT INTO oauth_authorization_codes
+            (code_hash, client_id, user_id, redirect_uri, scopes, resource,
+             code_challenge, code_challenge_method, nonce, expires_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, 'S256', $8, now() + ($9 * interval '1 second'))`,
+          [hash(code), pending.client_id, userId, pending.redirect_uri, pending.scopes,
+            pending.resource, pending.code_challenge, pending.nonce, authorizationCodeLifetimeSeconds]
         );
         await connection.query("COMMIT");
+        return { decision, redirectUri: pending.redirect_uri, state: pending.state, code };
       } catch (error) {
         await connection.query("ROLLBACK");
         throw error;
       } finally { connection.release(); }
-    },
-
-    async issueAuthorizationCode({ clientId, userId, redirectUri, scopes, resource, codeChallenge, nonce }) {
-      const code = randomBytes(32).toString("base64url");
-      await pool.query(
-        `INSERT INTO oauth_authorization_codes
-          (code_hash, client_id, user_id, redirect_uri, scopes, resource,
-           code_challenge, code_challenge_method, nonce, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'S256', $8, now() + ($9 * interval '1 second'))`,
-        [hash(code), clientId, userId, redirectUri, scopes, resource, codeChallenge, nonce, authorizationCodeLifetimeSeconds]
-      );
-      return { code, expiresIn: authorizationCodeLifetimeSeconds };
     }
   };
 }
