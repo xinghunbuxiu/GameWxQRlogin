@@ -84,6 +84,34 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   const created = await fetch(base + "/api/lixh-browser/sessions", { method: "POST", headers, body: JSON.stringify({ profile: "android" }) });
   assert.equal(created.status, 201);
   assert.equal((await created.json()).session.profile, "android");
+
+  const createdUser = await fetch(base + "/api/admin/users", {
+    method: "POST", headers,
+    body: JSON.stringify({ username: "bob", password: "bob-password-strong" })
+  });
+  assert.equal(createdUser.status, 201);
+  const bob = (await createdUser.json()).user;
+  assert.equal(bob.role, "user");
+  const bobLogin = await fetch(base + "/api/auth/login", {
+    method: "POST",
+    headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify({ username: "bob", password: "bob-password-strong" })
+  });
+  assert.equal(bobLogin.status, 200);
+  const bobCookie = bobLogin.headers.get("set-cookie").split(";")[0];
+  const bobHeaders = { cookie: bobCookie, origin, "content-type": "application/json" };
+  const bobSessions = await fetch(base + "/api/lixh-browser/sessions", { headers: bobHeaders });
+  assert.equal((await bobSessions.json()).sessions.length, 0, "a new user must not see another user's browser sessions");
+  const bobCrossUserSession = await fetch(base + "/api/lixh-browser/sessions/123e4567-e89b-42d3-a456-426614174000/events", { headers: bobHeaders });
+  assert.equal(bobCrossUserSession.status, 404, "cross-user session access must be indistinguishable from a missing session");
+  const bobAdminList = await fetch(base + "/api/admin/users", { headers: bobHeaders });
+  assert.equal(bobAdminList.status, 403, "ordinary users must not access administrator APIs");
+  const disableBob = await fetch(base + "/api/admin/users/" + bob.id + "/status", {
+    method: "PATCH", headers, body: JSON.stringify({ status: "disabled" })
+  });
+  assert.equal(disableBob.status, 200);
+  const disabledBobIdentity = await fetch(base + "/api/auth/me", { headers: { cookie: bobCookie } });
+  assert.equal((await disabledBobIdentity.json()).authenticated, false, "disabling a user must immediately invalidate their login session");
   const screenshot = await fetch(base + "/api/lixh-browser/sessions/123e4567-e89b-42d3-a456-426614174000/screenshot", { headers });
   assert.equal(screenshot.status, 200);
   assert.equal(screenshot.headers.get("content-type"), "image/jpeg");
