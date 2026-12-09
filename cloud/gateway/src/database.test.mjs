@@ -17,7 +17,7 @@ test("database migrations create durable identity and resource-bound token table
   await database.migrate();
   await database.migrate();
   const migrationCount = await database.pool.query("SELECT count(*)::int AS count FROM schema_migrations");
-  assert.equal(migrationCount.rows[0].count, 3, "migrations must be idempotent");
+  assert.equal(migrationCount.rows[0].count, 4, "migrations must be idempotent");
   const result = await database.pool.query(`
     SELECT table_name
     FROM information_schema.tables
@@ -45,4 +45,8 @@ test("database migrations create durable identity and resource-bound token table
       AND table_name = ANY($1::text[])
   `, [["oauth_authorization_codes", "oauth_access_tokens", "oauth_refresh_tokens"]]);
   assert.equal(resourceColumns.rowCount, 3);
+  const clientResourceColumn = await database.pool.query(
+    "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'oauth_clients' AND column_name = 'allowed_resources'"
+  );
+  assert.equal(clientResourceColumn.rowCount, 1);
 });
