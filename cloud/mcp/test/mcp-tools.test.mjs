@@ -110,3 +110,21 @@ test("validates tab identifiers before constructing Gateway routes", async () =>
     await server.close();
   }
 });
+
+test("rejects non-HTTP navigation schemes before reaching Gateway", async () => {
+  let called = false;
+  const { client, server } = await connectedClient({
+    request: async () => { called = true; return { kind: "json", data: {} }; }
+  });
+  try {
+    const result = await client.callTool({
+      name: "lixh_browser_navigate",
+      arguments: { session_id: sessionId, url: "javascript:alert(1)" }
+    });
+    assert.equal(result.isError, true);
+    assert.equal(called, false);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
