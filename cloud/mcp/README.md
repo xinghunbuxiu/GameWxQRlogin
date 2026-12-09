@@ -16,7 +16,7 @@ The MCP endpoint requires an OAuth Bearer Access Token. Before MCP initializatio
 
 The Gateway remains authoritative for token validity, user/client status, resource audience, route-specific scope and durable browser-session ownership. The adapter rejects cross-origin browser requests; the public reverse proxy must enforce HTTPS and an allow-list for Host headers. A 401 response advertises the RFC 9728 Protected Resource Metadata URL. Configure the public reverse proxy to route `/mcp` to this service and the OAuth endpoints / metadata to Gateway.
 
-The MCP service is stateless across HTTP requests and uses the SDK v2 per-request handler. It negotiates the 2026-07-28 protocol only; legacy protocol negotiation is explicitly rejected. The OAuth token is supplied and revalidated on every request. Deploy it on a private control network behind an HTTPS reverse proxy.
+The MCP service is stateless across HTTP requests and uses the SDK v2 per-request handler. It supports the current 2026-07-28 protocol and the SDK's stateless 2025-era compatibility path, allowing MCP clients on either protocol revision to connect. The OAuth token is supplied and revalidated on every request. Deploy it on a private control network behind an HTTPS reverse proxy.
 
 ## Tools
 
