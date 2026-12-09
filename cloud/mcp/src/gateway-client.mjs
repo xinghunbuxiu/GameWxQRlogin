@@ -44,5 +44,25 @@ export function createGatewayClient({ baseUrl, fetchImpl = fetch }) {
     return { kind: "json", data: await response.json() };
   }
 
-  return Object.freeze({ request });
+  async function validateToken(token) {
+    if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
+      throw new Error("A valid OAuth Bearer Token is required");
+    }
+    const response = await fetchImpl(new URL("/api/oauth/validate", origin), {
+      method: "GET",
+      redirect: "manual",
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(10_000)
+    });
+    if (!response.ok) {
+      const error = new Error(response.status === 401
+        ? "OAuth token is invalid, expired, revoked or has the wrong audience"
+        : `Gateway token validation failed with HTTP ${response.status}`);
+      error.status = response.status;
+      throw error;
+    }
+    return response.json();
+  }
+
+  return Object.freeze({ request, validateToken });
 }
