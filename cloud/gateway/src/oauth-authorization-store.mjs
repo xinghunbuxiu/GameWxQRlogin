@@ -1,15 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
+import { isSupportedOAuthScope } from "./oauth-scopes.mjs";
 
 const authorizationCodeLifetimeSeconds = 300;
 const pendingAuthorizationLifetimeSeconds = 600;
-const supportedScopes = new Set([
-  "browser.sessions.read",
-  "browser.sessions.create",
-  "browser.sessions.control",
-  "browser.sessions.close",
-  "browser.artifacts.read"
-]);
-
 function hash(value) {
   return createHash("sha256").update(value, "utf8").digest();
 }
@@ -35,7 +28,7 @@ function validateAuthorizationRequest(input, client) {
     throw new Error("invalid_code_challenge");
   }
   const scopes = [...new Set(String(input.scope ?? "").split(" ").filter(Boolean))];
-  if (!scopes.length || scopes.some(scope => !supportedScopes.has(scope) || !client.allowed_scopes.includes(scope))) {
+  if (!scopes.length || scopes.some(scope => !isSupportedOAuthScope(scope) || !client.allowed_scopes.includes(scope))) {
     throw new Error("invalid_scope");
   }
   if (!validResource(input.resource) || !client.allowed_resources.includes(input.resource)) {
