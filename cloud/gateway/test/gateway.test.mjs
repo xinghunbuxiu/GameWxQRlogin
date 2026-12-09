@@ -135,7 +135,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
     response_type: "code",
     client_id: oauthClient.id,
     redirect_uri: "https://client.example/callback",
-    scope: "browser.sessions.read browser.sessions.create",
+    scope: "browser.sessions.read browser.sessions.create browser.sessions.control",
     state: "integration-state-value-123456",
     code_challenge: codeChallenge,
     code_challenge_method: "S256",
