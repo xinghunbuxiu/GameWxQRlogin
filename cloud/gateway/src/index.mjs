@@ -43,13 +43,13 @@ function requiredBrowserScope(method, pathname) {
     if (method === "POST") return "browser.sessions.create";
     return null;
   }
-  if (method === "GET" && /^\\/api\\/lixh-browser\\/sessions\\/[0-9a-f-]{36}\\/screenshot$/i.test(pathname)) {
+  if (method === "GET" && /^\/api\/lixh-browser\/sessions\/[0-9a-f-]{36}\/screenshot$/i.test(pathname)) {
     return "browser.sessions.read";
   }
-  if (method === "GET" && /^\\/api\\/lixh-browser\\/sessions\\/[0-9a-f-]{36}\\/tabs$/i.test(pathname)) {
+  if (method === "GET" && /^\/api\/lixh-browser\/sessions\/[0-9a-f-]{36}\/tabs$/i.test(pathname)) {
     return "browser.sessions.read";
   }
-  if (method === "POST" && /^\\/api\\/lixh-browser\\/sessions\\/[0-9a-f-]{36}\\/tabs(?:\\/[0-9a-f-]{36}\\/(?:activate|close))?$/i.test(pathname)) {
+  if (method === "POST" && /^\/api\/lixh-browser\/sessions\/[0-9a-f-]{36}\/tabs(?:\/[0-9a-f-]{36}\/(?:activate|close))?$/i.test(pathname)) {
     return "browser.sessions.control";
   }
   const session = sessionIdFrom(pathname);
