@@ -65,6 +65,38 @@ services:
     expose:
       - "4318"
 
+  mcp:
+    build:
+      context: ../mcp
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      LIXH_BROWSER_MCP_HOST: 0.0.0.0
+      LIXH_BROWSER_MCP_PORT: "4320"
+      LIXH_BROWSER_MCP_GATEWAY_URL: http://gateway:4319
+      LIXH_BROWSER_MCP_RESOURCE_URI: ${LIXH_BROWSER_RESOURCE_AUDIENCE:?set LIXH_BROWSER_RESOURCE_AUDIENCE}
+      LIXH_BROWSER_MCP_OAUTH_ISSUER: ${LIXH_BROWSER_OAUTH_ISSUER:?set LIXH_BROWSER_OAUTH_ISSUER}
+    depends_on:
+      - gateway
+    ports:
+      - "127.0.0.1:4320:4320"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 256m
+    cpus: 0.5
+    networks:
+      - control
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4320/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
   gateway:
     build:
       context: ../gateway
