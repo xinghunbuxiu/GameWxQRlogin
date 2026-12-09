@@ -2,7 +2,7 @@
 
 Date: 2026-12-09
 
-Status: PostgreSQL identity, administrator-managed OAuth Clients, user-bound Consent, Authorization Code + PKCE S256, token exchange, refresh rotation and revocation are implemented and CI-tested. OAuth discovery and Resource Server/MCP integration remain incomplete.
+Status: PostgreSQL identity, administrator-managed OAuth Clients, user-bound Consent, Authorization Code + PKCE S256, token exchange, refresh rotation and revocation are implemented and CI-tested. OAuth discovery metadata and Gateway Bearer Resource Server enforcement are implemented and CI-tested. The independent MCP adapter remains incomplete.
 
 ## 1. Decision
 
@@ -57,7 +57,7 @@ The MCP Server is the intended protected resource. Tokens are bound to an exact 
 - `browser.sessions.close`
 - `browser.artifacts.read` (only when artifact APIs exist)
 
-The Gateway token repository validates audience and scopes. The next Resource Server integration must apply those checks to every delegated operation and derive the effective user only from the validated token, never from caller-supplied user IDs, session IDs alone, headers or MCP tool arguments.
+The Gateway validates token expiry, revocation, active user/client, exact resource audience and route-specific scopes on every OAuth-protected browser API request. The future MCP Server must forward the original user Bearer Token to the Gateway and must never substitute a shared Worker credential or caller-supplied user ID.
 
 A token is valid only when the user and Client are active, the token is unexpired and not revoked, the resource audience matches exactly, and every required scope is present.
 
@@ -86,7 +86,7 @@ Migrations `0001` through `0006` establish users, OAuth Clients, Consent, resour
 
 Implemented and CI-tested: PostgreSQL 16 service, checksum-verified migration runner, transaction-safe administrator bootstrap, salted scrypt password hashes, opaque hashed login sessions, durable browser-session ownership, administrator Client registration, exact redirect/resource/scope validation, user-bound single-use Consent, PKCE S256 code exchange, hashed opaque Access/Refresh Tokens, refresh rotation/replay-family revocation and token revocation.
 
-Not yet implemented: OAuth discovery, protected-resource metadata, Gateway Resource Server validation/delegation endpoint, independent MCP adapter, backup/restore verification, complete user lifecycle UI, MFA and durable login-rate-limit state. A schema column or repository method alone does not mean a protocol integration is complete.
+Not yet implemented: independent MCP adapter and its end-to-end protocol delegation, backup/restore verification, complete user lifecycle UI, MFA and durable login-rate-limit state. A schema column or repository method alone does not mean a protocol integration is complete.
 
 ## 8. Implementation sequence and acceptance gates
 
