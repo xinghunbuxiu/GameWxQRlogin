@@ -285,6 +285,12 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   assert.equal(disableBob.status, 200);
   const disabledBobIdentity = await fetch(base + "/api/auth/me", { headers: { cookie: bobCookie } });
   assert.equal((await disabledBobIdentity.json()).authenticated, false, "disabling a user must immediately invalidate their login session");
+  const reenableBob = await fetch(base + "/api/admin/users/" + bob.id + "/status", {
+    method: "PATCH", headers, body: JSON.stringify({ status: "active" })
+  });
+  assert.equal(reenableBob.status, 200);
+  const oldBobSessionAfterReenable = await fetch(base + "/api/auth/me", { headers: { cookie: bobCookie } });
+  assert.equal((await oldBobSessionAfterReenable.json()).authenticated, false, "reactivating a user must not revive previously revoked login sessions");
   const screenshot = await fetch(base + "/api/lixh-browser/sessions/123e4567-e89b-42d3-a456-426614174000/screenshot", { headers });
   assert.equal(screenshot.status, 200);
   assert.equal(screenshot.headers.get("content-type"), "image/jpeg");
