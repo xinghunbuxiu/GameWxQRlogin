@@ -100,6 +100,35 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   });
   assert.equal(registeredClient.status, 201);
   const oauthClient = (await registeredClient.json()).client;
+  const confidentialRegistration = await fetch(base + "/api/admin/oauth-clients", {
+    method: "POST", headers,
+    body: JSON.stringify({
+      clientName: "Confidential Integration Client",
+      clientType: "confidential",
+      redirectUris: ["https://confidential.example/callback"],
+      allowedScopes: ["browser.sessions.read"],
+      allowedResources: ["https://resource.example/mcp"]
+    })
+  });
+  assert.equal(confidentialRegistration.status, 201);
+  const confidentialCredentials = await confidentialRegistration.json();
+  assert.ok(confidentialCredentials.clientSecret);
+  const basicAuthorization = secret => "Basic " + Buffer.from(
+    encodeURIComponent(confidentialCredentials.client.id) + ":" + encodeURIComponent(secret)
+  ).toString("base64");
+  const invalidSecretResponse = await fetch(base + "/oauth/token", {
+    method: "POST",
+    headers: { authorization: basicAuthorization("incorrect-secret"), "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "unsupported_grant" })
+  });
+  assert.equal(invalidSecretResponse.status, 401);
+  const validSecretResponse = await fetch(base + "/oauth/token", {
+    method: "POST",
+    headers: { authorization: basicAuthorization(confidentialCredentials.clientSecret), "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "unsupported_grant" })
+  });
+  assert.equal(validSecretResponse.status, 400);
+  assert.equal((await validSecretResponse.json()).error, "unsupported_grant_type");
   const codeVerifier = "v".repeat(43);
   const codeChallenge = createHash("sha256").update(codeVerifier).digest("base64url");
   const oauthParams = new URLSearchParams({
