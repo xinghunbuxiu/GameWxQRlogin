@@ -14,6 +14,7 @@ const bootstrapUsername = process.env.LIXH_BROWSER_BOOTSTRAP_USERNAME ?? "admin"
 const bootstrapPassword = process.env.LIXH_BROWSER_BOOTSTRAP_PASSWORD;
 const secureCookie = process.env.LIXH_BROWSER_COOKIE_SECURE === "true";
 const resourceAudience = process.env.LIXH_BROWSER_RESOURCE_AUDIENCE ?? "";
+const oauthIssuer = process.env.LIXH_BROWSER_OAUTH_ISSUER ?? "";
 const cookieName = "lixh_browser_console";
 const loginAttemptTtlMs = 10 * 60 * 1000;
 const maxTrackedLoginIps = 10_000;
@@ -36,6 +37,15 @@ function cookieToken(req) {
   return req.headers.cookie?.split(";").map(value => value.trim())
     .find(value => value.startsWith(cookieName + "="))
     ?.slice(cookieName.length + 1) ?? null;
+}
+function canonicalOAuthIssuer() {
+  try {
+    const value = new URL(oauthIssuer);
+    const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(value.hostname);
+    if ((value.protocol !== "https:" && !(value.protocol === "http:" && loopback))
+        || value.username || value.password || value.pathname !== "/" || value.search || value.hash) return null;
+    return value.origin;
+  } catch { return null; }
 }
 function requiredBrowserScope(method, pathname) {
   if (pathname === "/api/lixh-browser/sessions") {
@@ -236,6 +246,39 @@ const server = createServer(async (req, res) => {
       const session = await authStore.createSession(authenticatedUser.id);
       return json(res, 200, { authenticated: true, user: { id: authenticatedUser.id, username: authenticatedUser.username, role: authenticatedUser.role } }, { "set-cookie": cookieHeader(session.token, authSessionLifetimeSeconds) });
     } catch (error) { return json(res, 400, { error: error.message }); }
+  }
+
+  if (req.method === "GET" && (
+      url.pathname === "/.well-known/oauth-authorization-server" ||
+      url.pathname === "/.well-known/oauth-protected-resource"
+  )) {
+    const issuer = canonicalOAuthIssuer();
+    if (!issuer || !resourceAudience) return json(res, 503, { error: "OAuth metadata is not configured" });
+    const scopes = [
+      "browser.sessions.read", "browser.sessions.create", "browser.sessions.control",
+      "browser.sessions.close", "browser.artifacts.read"
+    ];
+    if (url.pathname === "/.well-known/oauth-authorization-server") {
+      return json(res, 200, {
+        issuer,
+        authorization_endpoint: new URL("/oauth/authorize", issuer).href,
+        token_endpoint: new URL("/oauth/token", issuer).href,
+        revocation_endpoint: new URL("/oauth/revoke", issuer).href,
+        response_types_supported: ["code"],
+        response_modes_supported: ["query"],
+        grant_types_supported: ["authorization_code", "refresh_token"],
+        code_challenge_methods_supported: ["S256"],
+        token_endpoint_auth_methods_supported: ["none", "client_secret_basic"],
+        revocation_endpoint_auth_methods_supported: ["none", "client_secret_basic"],
+        scopes_supported: scopes
+      }, { "cache-control": "public, max-age=300" });
+    }
+    return json(res, 200, {
+      resource: resourceAudience,
+      authorization_servers: [issuer],
+      bearer_methods_supported: ["header"],
+      scopes_supported: scopes
+    }, { "cache-control": "public, max-age=300" });
   }
 
   if (req.method === "POST" && (url.pathname === "/oauth/token" || url.pathname === "/oauth/revoke")) {
