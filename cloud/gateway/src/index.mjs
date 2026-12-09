@@ -8,7 +8,7 @@ const workerUrl = (process.env.LIXH_BROWSER_WORKER_URL ?? "http://127.0.0.1:4318
 const workerToken = process.env.LIXH_BROWSER_WORKER_TOKEN ?? "";
 const database = createDatabase(process.env.LIXH_BROWSER_DATABASE_URL);
 const bootstrapUsername = process.env.LIXH_BROWSER_BOOTSTRAP_USERNAME ?? "admin";
-const bootstrapPassword = process.env.LIXH_BROWSER_BOOTSTRAP_PASSWORD ?? "";
+const bootstrapPassword = process.env.LIXH_BROWSER_BOOTSTRAP_PASSWORD;
 const secureCookie = process.env.LIXH_BROWSER_COOKIE_SECURE === "true";
 const cookieName = "lixh_browser_console";
 const loginAttemptTtlMs = 10 * 60 * 1000;
@@ -138,7 +138,7 @@ const server = createServer(async (req, res) => {
     } catch (error) { return json(res, 400, { error: error.message }); }
   }
 
-  const user = await userSession(req);
+  let user;\n  try { user = await userSession(req); }\n  catch { return json(res, 503, { error: "authentication service unavailable" }); }
   if (req.method === "GET" && url.pathname === "/api/auth/me") return json(res, 200, { authenticated: !!user, user: user ? { id: user.id, username: user.username } : null });
   if (req.method === "POST" && url.pathname === "/api/auth/logout") {
     if (!sameOrigin(req)) return json(res, 403, { error: "origin check failed" });
@@ -156,7 +156,7 @@ const server = createServer(async (req, res) => {
       if (result.status >= 200 && result.status < 300 && result.data.session?.sessionId) {
         const id = result.data.session.sessionId;
         await database.pool.query(
-          "INSERT INTO browser_session_ownership (worker_session_id, user_id, profile, created_at) VALUES ($1, $2, $3, COALESCE($4::timestamptz, now())) ON CONFLICT (worker_session_id) DO UPDATE SET user_id = EXCLUDED.user_id, profile = EXCLUDED.profile, closed_at = NULL",
+          "INSERT INTO browser_session_ownership (worker_session_id, user_id, profile, created_at) VALUES ($1, $2, $3, COALESCE($4::timestamptz, now()))",
           [id, user.id, body.profile, result.data.session.createdAt ?? null]
         );
       }
