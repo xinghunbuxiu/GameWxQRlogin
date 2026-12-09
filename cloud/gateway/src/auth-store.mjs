@@ -50,7 +50,7 @@ export function createAuthStore(pool) {
       } finally {
         client.release();
       }
-      const count = await pool.query("SELECT count(*)::int AS count FROM app_users WHERE status = 'active'");
+      const count = await pool.query("SELECT count(*)::int AS count FROM app_users WHERE status = 'active' AND role = 'admin'");
       if (count.rows[0].count === 0) throw new Error("No active Gateway administrator exists");
     },
 
