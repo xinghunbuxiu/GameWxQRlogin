@@ -150,7 +150,7 @@ cleanupInterval.unref();
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
-  if (req.method === "GET" && url.pathname === "/health") return json(res, 200, { ok: true, service: "lixh-browser-console-gateway" });
+  if (req.method === "GET" && url.pathname === "/health") return json(res, 200, { ok: true, service: "lixh-browser-gateway" });
 
   if (req.method === "POST" && url.pathname === "/api/auth/login") {
     if (!sameOrigin(req)) return json(res, 403, { error: "origin check failed" });
