@@ -114,11 +114,16 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   assert.match(authorizationPage.headers.get("content-security-policy"), /default-src 'none'/);
   assert.match(await authorizationPage.text(), /Approve/);
   const consentBody = new URLSearchParams({ ...Object.fromEntries(oauthParams), decision: "approve" });
-  const consent = await fetch(base + "/oauth/authorize/consent", {
-    method: "POST",
-    headers: { cookie, origin, "content-type": "application/x-www-form-urlencoded" },
-    body: consentBody
-  });
+  let consent;
+  try {
+    consent = await fetch(base + "/oauth/authorize/consent", {
+      method: "POST",
+      headers: { cookie, origin, "content-type": "application/x-www-form-urlencoded" },
+      body: consentBody
+    });
+  } catch (error) {
+    throw new Error(`Consent request transport failed: ${error.message}\\n${gateway.diagnosticOutput}`);
+  }
   assert.equal(consent.status, 302, await consent.clone().text());
   const callback = new URL(consent.headers.get("location"));
   assert.equal(callback.origin + callback.pathname, "https://client.example/callback");
