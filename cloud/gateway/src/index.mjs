@@ -3,6 +3,7 @@ import { createDatabase } from "./database.mjs";
 import { createAuthStore, authSessionLifetimeSeconds } from "./auth-store.mjs";
 import { createOAuthClientStore } from "./oauth-client-store.mjs";
 import { createOAuthAuthorizationStore } from "./oauth-authorization-store.mjs";
+import { createOAuthTokenStore } from "./oauth-token-store.mjs";
 
 const host = process.env.LIXH_BROWSER_GATEWAY_HOST ?? "127.0.0.1";
 const port = Number(process.env.LIXH_BROWSER_GATEWAY_PORT ?? 4319);
@@ -21,6 +22,7 @@ const loginAttempts = new Map();
 const authStore = createAuthStore(database.pool);
 const oauthClientStore = createOAuthClientStore(database.pool);
 const oauthAuthorizationStore = createOAuthAuthorizationStore(database.pool);
+const oauthTokenStore = createOAuthTokenStore(database.pool);
 
 function json(res, status, body, headers = {}) {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", ...headers });
@@ -46,6 +48,25 @@ function sameOrigin(req) {
     return parsed.protocol === expectedProtocol && parsed.host === req.headers.host;
   } catch { return false; }
 }
+function basicClientCredentials(req) {
+  const authorization = req.headers.authorization;
+  if (!authorization) return { authenticationMethod: "none" };
+  if (!authorization.startsWith("Basic ")) throw new Error("invalid_client");
+  const decoded = Buffer.from(authorization.slice(6), "base64").toString("utf8");
+  const separator = decoded.indexOf(":");
+  if (separator < 1) throw new Error("invalid_client");
+  const decodeFormValue = value => decodeURIComponent(value.replace(/\+/g, " "));
+  try {
+    return {
+      clientId: decodeFormValue(decoded.slice(0, separator)),
+      clientSecret: decodeFormValue(decoded.slice(separator + 1)),
+      authenticationMethod: "client_secret_basic"
+    };
+  } catch { throw new Error("invalid_client"); }
+}
+function oauthError(res, status, error, headers = {}) {
+  return json(res, status, { error }, headers);
+}
 async function bodyForm(req) {
   let size = 0; const chunks = [];
   for await (const chunk of req) {
@@ -54,7 +75,13 @@ async function bodyForm(req) {
     if (size > maxBodyBytes) throw new Error("request body too large");
     chunks.push(value);
   }
-  return Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString("utf8")));
+  const parameters = new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
+  const form = {};
+  for (const [key, value] of parameters) {
+    if (Object.hasOwn(form, key)) throw new Error("duplicate form parameter");
+    form[key] = value;
+  }
+  return form;
 }
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, character => ({
@@ -180,6 +207,46 @@ const server = createServer(async (req, res) => {
       const session = await authStore.createSession(authenticatedUser.id);
       return json(res, 200, { authenticated: true, user: { id: authenticatedUser.id, username: authenticatedUser.username, role: authenticatedUser.role } }, { "set-cookie": cookieHeader(session.token, authSessionLifetimeSeconds) });
     } catch (error) { return json(res, 400, { error: error.message }); }
+  }
+
+  if (req.method === "POST" && (url.pathname === "/oauth/token" || url.pathname === "/oauth/revoke")) {
+    if (req.headers["content-type"]?.split(";")[0].trim().toLowerCase() !== "application/x-www-form-urlencoded") {
+      return oauthError(res, 400, "invalid_request");
+    }
+    try {
+      const form = await bodyForm(req);
+      if (Object.hasOwn(form, "client_secret")) return oauthError(res, 400, "invalid_client");
+      const credentials = basicClientCredentials(req);
+      const clientId = credentials.clientId ?? form.client_id;
+      const client = await oauthTokenStore.authenticateClient({ ...credentials, clientId });
+      if (url.pathname === "/oauth/revoke") {
+        if (typeof form.token !== "string" || !form.token) return oauthError(res, 400, "invalid_request");
+        await oauthTokenStore.revoke({ token: form.token, clientId: client.id });
+        res.writeHead(200, { "cache-control": "no-store", pragma: "no-cache" });
+        return res.end();
+      }
+      if (form.grant_type === "authorization_code") {
+        const tokens = await oauthTokenStore.exchangeAuthorizationCode({
+          code: form.code, clientId: client.id, redirectUri: form.redirect_uri,
+          codeVerifier: form.code_verifier, resource: form.resource
+        });
+        return json(res, 200, tokens, { pragma: "no-cache" });
+      }
+      if (form.grant_type === "refresh_token") {
+        const tokens = await oauthTokenStore.rotateRefreshToken({
+          refreshToken: form.refresh_token, clientId: client.id, resource: form.resource
+        });
+        if (tokens.error) return oauthError(res, 400, tokens.error);
+        return json(res, 200, tokens, { pragma: "no-cache" });
+      }
+      return oauthError(res, 400, "unsupported_grant_type");
+    } catch (error) {
+      if (error.message === "invalid_client") {
+        return oauthError(res, 401, "invalid_client", { "www-authenticate": 'Basic realm="oauth-token"' });
+      }
+      if (error.message === "invalid_grant") return oauthError(res, 400, "invalid_grant");
+      return oauthError(res, 400, "invalid_request");
+    }
   }
 
   let user;
