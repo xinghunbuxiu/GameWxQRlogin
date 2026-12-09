@@ -23,12 +23,12 @@ services:
     environment:
       NODE_ENV: production
       PORT: "4318"
-      GAMEPILOT_WORKER_HOST: 0.0.0.0
-      GAMEPILOT_WORKER_TOKEN: ${GAMEPILOT_WORKER_TOKEN:?set GAMEPILOT_WORKER_TOKEN}
-      GAMEPILOT_EGRESS_PROXY: http://egress-proxy:3128
-      GAMEPILOT_ARTIFACT_DIR: /var/lib/gamepilot/artifacts
+      LIXH_BROWSER_WORKER_HOST: 0.0.0.0
+      LIXH_BROWSER_WORKER_TOKEN: ${LIXH_BROWSER_WORKER_TOKEN:?set LIXH_BROWSER_WORKER_TOKEN}
+      LIXH_BROWSER_EGRESS_PROXY: http://egress-proxy:3128
+      LIXH_BROWSER_ARTIFACT_DIR: /var/lib/lixh-browser/artifacts
     volumes:
-      - worker-artifacts:/var/lib/gamepilot/artifacts
+      - worker-artifacts:/var/lib/lixh-browser/artifacts
     depends_on:
       - egress-proxy
     read_only: true
@@ -52,13 +52,13 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      GAMEPILOT_GATEWAY_HOST: 0.0.0.0
-      GAMEPILOT_GATEWAY_PORT: "4319"
-      GAMEPILOT_WORKER_URL: http://worker:4318
-      GAMEPILOT_WORKER_TOKEN: ${GAMEPILOT_WORKER_TOKEN:?set GAMEPILOT_WORKER_TOKEN}
-      GAMEPILOT_CONSOLE_PASSWORD: ${GAMEPILOT_CONSOLE_PASSWORD:?set GAMEPILOT_CONSOLE_PASSWORD}
-      GAMEPILOT_COOKIE_SECRET: ${GAMEPILOT_COOKIE_SECRET:?set GAMEPILOT_COOKIE_SECRET}
-      GAMEPILOT_COOKIE_SECURE: "true"
+      LIXH_BROWSER_GATEWAY_HOST: 0.0.0.0
+      LIXH_BROWSER_GATEWAY_PORT: "4319"
+      LIXH_BROWSER_WORKER_URL: http://worker:4318
+      LIXH_BROWSER_WORKER_TOKEN: ${LIXH_BROWSER_WORKER_TOKEN:?set LIXH_BROWSER_WORKER_TOKEN}
+      LIXH_BROWSER_CONSOLE_PASSWORD: ${LIXH_BROWSER_CONSOLE_PASSWORD:?set LIXH_BROWSER_CONSOLE_PASSWORD}
+      LIXH_BROWSER_COOKIE_SECRET: ${LIXH_BROWSER_COOKIE_SECRET:?set LIXH_BROWSER_COOKIE_SECRET}
+      LIXH_BROWSER_COOKIE_SECURE: "true"
     depends_on:
       - worker
     ports:
