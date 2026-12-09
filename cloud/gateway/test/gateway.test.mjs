@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { createHash } from "node:crypto";
 
 async function freePort() {
   const server = createServer();
@@ -99,13 +100,15 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   });
   assert.equal(registeredClient.status, 201);
   const oauthClient = (await registeredClient.json()).client;
+  const codeVerifier = "v".repeat(43);
+  const codeChallenge = createHash("sha256").update(codeVerifier).digest("base64url");
   const oauthParams = new URLSearchParams({
     response_type: "code",
     client_id: oauthClient.id,
     redirect_uri: "https://client.example/callback",
     scope: "browser.sessions.read browser.sessions.create",
     state: "integration-state-value-123456",
-    code_challenge: "A".repeat(43),
+    code_challenge: codeChallenge,
     code_challenge_method: "S256",
     resource: "https://resource.example/mcp"
   });
@@ -129,7 +132,63 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   const callback = new URL(consent.headers.get("location"));
   assert.equal(callback.origin + callback.pathname, "https://client.example/callback");
   assert.equal(callback.searchParams.get("state"), "integration-state-value-123456");
-  assert.ok(callback.searchParams.get("code"), "approved consent must issue a one-time authorization code");
+  const authorizationCode = callback.searchParams.get("code");
+  assert.ok(authorizationCode, "approved consent must issue a one-time authorization code");
+  const tokenEndpoint = base + "/oauth/token";
+  const exchange = async form => fetch(tokenEndpoint, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(form)
+  });
+  const wrongVerifier = await exchange({
+    grant_type: "authorization_code", client_id: oauthClient.id, code: authorizationCode,
+    redirect_uri: "https://client.example/callback", code_verifier: "x".repeat(43),
+    resource: "https://resource.example/mcp"
+  });
+  assert.equal(wrongVerifier.status, 400);
+  assert.equal((await wrongVerifier.json()).error, "invalid_grant");
+  const exchanged = await exchange({
+    grant_type: "authorization_code", client_id: oauthClient.id, code: authorizationCode,
+    redirect_uri: "https://client.example/callback", code_verifier: codeVerifier,
+    resource: "https://resource.example/mcp"
+  });
+  assert.equal(exchanged.status, 200);
+  const initialTokens = await exchanged.json();
+  assert.equal(initialTokens.token_type, "Bearer");
+  assert.equal(initialTokens.expires_in, 900);
+  assert.equal(initialTokens.resource, "https://resource.example/mcp");
+  const codeReplay = await exchange({
+    grant_type: "authorization_code", client_id: oauthClient.id, code: authorizationCode,
+    redirect_uri: "https://client.example/callback", code_verifier: codeVerifier,
+    resource: "https://resource.example/mcp"
+  });
+  assert.equal(codeReplay.status, 400);
+  assert.equal((await codeReplay.json()).error, "invalid_grant");
+  const refreshed = await exchange({
+    grant_type: "refresh_token", client_id: oauthClient.id,
+    refresh_token: initialTokens.refresh_token, resource: "https://resource.example/mcp"
+  });
+  assert.equal(refreshed.status, 200);
+  const rotatedTokens = await refreshed.json();
+  assert.notEqual(rotatedTokens.refresh_token, initialTokens.refresh_token);
+  const revokedAccess = await fetch(base + "/oauth/revoke", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: oauthClient.id, token: initialTokens.access_token })
+  });
+  assert.equal(revokedAccess.status, 200);
+  const refreshReplay = await exchange({
+    grant_type: "refresh_token", client_id: oauthClient.id,
+    refresh_token: initialTokens.refresh_token, resource: "https://resource.example/mcp"
+  });
+  assert.equal(refreshReplay.status, 400);
+  assert.equal((await refreshReplay.json()).error, "invalid_grant");
+  const revokedFamily = await exchange({
+    grant_type: "refresh_token", client_id: oauthClient.id,
+    refresh_token: rotatedTokens.refresh_token, resource: "https://resource.example/mcp"
+  });
+  assert.equal(revokedFamily.status, 400);
+  assert.equal((await revokedFamily.json()).error, "invalid_grant");
   const created = await fetch(base + "/api/lixh-browser/sessions", { method: "POST", headers, body: JSON.stringify({ profile: "android" }) });
   assert.equal(created.status, 201);
   assert.equal((await created.json()).session.profile, "android");
