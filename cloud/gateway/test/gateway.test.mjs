@@ -247,6 +247,17 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
     body: new URLSearchParams({ client_id: oauthClient.id, token: initialTokens.access_token })
   });
   assert.equal(revokedAccess.status, 200);
+
+  const created = await fetch(base + "/api/lixh-browser/sessions", { method: "POST", headers, body: JSON.stringify({ profile: "android" }) });
+  assert.equal(created.status, 201);
+  assert.equal((await created.json()).session.profile, "android");
+  const oauthOwnedSessions = await fetch(base + "/api/lixh-browser/sessions", { headers: rotatedHeaders });
+  assert.equal((await oauthOwnedSessions.json()).sessions.length, 1, "OAuth subject must resolve to the same durable user ownership");
+  const missingControlScope = await fetch(base + "/api/lixh-browser/sessions/123e4567-e89b-42d3-a456-426614174000/actions", {
+    method: "POST", headers: rotatedHeaders, body: JSON.stringify({ action: "click", selector: "#button" })
+  });
+  assert.equal(missingControlScope.status, 403);
+  assert.equal((await missingControlScope.json()).error, "insufficient_scope");
   const refreshReplay = await exchange({
     grant_type: "refresh_token", client_id: oauthClient.id,
     refresh_token: initialTokens.refresh_token, resource: "https://resource.example/mcp"
@@ -261,16 +272,6 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   assert.equal((await revokedFamily.json()).error, "invalid_grant");
   const revokedBearer = await fetch(base + "/api/lixh-browser/sessions", { headers: rotatedHeaders });
   assert.equal(revokedBearer.status, 401, "revoked Access Tokens must no longer authorize Gateway browser APIs");
-  const created = await fetch(base + "/api/lixh-browser/sessions", { method: "POST", headers, body: JSON.stringify({ profile: "android" }) });
-  assert.equal(created.status, 201);
-  assert.equal((await created.json()).session.profile, "android");
-  const oauthOwnedSessions = await fetch(base + "/api/lixh-browser/sessions", { headers: rotatedHeaders });
-  assert.equal((await oauthOwnedSessions.json()).sessions.length, 1, "OAuth subject must resolve to the same durable user ownership");
-  const missingControlScope = await fetch(base + "/api/lixh-browser/sessions/123e4567-e89b-42d3-a456-426614174000/actions", {
-    method: "POST", headers: rotatedHeaders, body: JSON.stringify({ action: "click", selector: "#button" })
-  });
-  assert.equal(missingControlScope.status, 403);
-  assert.equal((await missingControlScope.json()).error, "insufficient_scope");
 
   const createdUser = await fetch(base + "/api/admin/users", {
     method: "POST", headers,
