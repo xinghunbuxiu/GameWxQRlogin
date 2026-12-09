@@ -80,6 +80,8 @@ jobs:
       LIXH_BROWSER_WORKER_TOKEN: ci-worker-token-not-for-production
       LIXH_BROWSER_BOOTSTRAP_USERNAME: admin
       LIXH_BROWSER_BOOTSTRAP_PASSWORD: ci-bootstrap-password-not-for-production
+      LIXH_BROWSER_RESOURCE_AUDIENCE: https://browser.example.com/mcp
+      LIXH_BROWSER_OAUTH_ISSUER: https://browser.example.com
     steps:
       - uses: actions/checkout@v4
       - name: Build and start isolated Docker stack
