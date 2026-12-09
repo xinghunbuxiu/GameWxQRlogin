@@ -104,6 +104,22 @@ jobs:
           }
           if (!workerReady) throw new Error(`Worker did not become ready within 30 seconds: ${lastHealthError}`);
 
+          let gatewayReady = false;
+          for (let attempt = 0; attempt < 30; attempt++) {
+            try {
+              const health = await fetch("http://gateway:4319/health", {
+                signal: AbortSignal.timeout(1000)
+              });
+              const result = await health.json();
+              if (health.ok && result.service === "lixh-browser-gateway") {
+                gatewayReady = true;
+                break;
+              }
+            } catch {}
+            await new Promise(resolve => setTimeout(resolve, 1000));
+          }
+          if (!gatewayReady) throw new Error("Gateway did not become ready after PostgreSQL migrations");
+
           const directEgress = await fetch("https://example.com/", {
             signal: AbortSignal.timeout(5000)
           }).then(() => true, () => false);
@@ -207,5 +223,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: npm install --no-audit --no-fund
       - run: node --check src/index.mjs
       - run: npm test
