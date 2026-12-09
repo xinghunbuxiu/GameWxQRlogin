@@ -157,10 +157,20 @@ const server = createServer(async (req, res) => {
       const result = await callWorker("/v1/sessions", "POST", { profile: body.profile });
       if (result.status >= 200 && result.status < 300 && result.data.session?.sessionId) {
         const id = result.data.session.sessionId;
-        await database.pool.query(
-          "INSERT INTO browser_session_ownership (worker_session_id, user_id, profile, created_at) VALUES ($1, $2, $3, COALESCE($4::timestamptz, now()))",
+        const persisted = await database.pool.query(
+          `INSERT INTO browser_session_ownership (worker_session_id, user_id, profile, created_at)
+           VALUES ($1, $2, $3, COALESCE($4::timestamptz, now()))
+           ON CONFLICT (worker_session_id) DO UPDATE
+             SET user_id = EXCLUDED.user_id, profile = EXCLUDED.profile,
+                 created_at = EXCLUDED.created_at, closed_at = NULL
+             WHERE browser_session_ownership.closed_at IS NOT NULL
+           RETURNING worker_session_id`,
           [id, user.id, body.profile, result.data.session.createdAt ?? null]
         );
+        if (!persisted.rowCount) {
+          await callWorker(`/v1/sessions/${id}/close`, "POST");
+          return json(res, 409, { error: "worker returned a session identifier that is already owned" });
+        }
       }
       return json(res, result.status, result.data);
     } catch (error) { return json(res, 502, { error: error.message }); }
