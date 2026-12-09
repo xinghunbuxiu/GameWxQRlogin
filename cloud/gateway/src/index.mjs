@@ -138,7 +138,9 @@ const server = createServer(async (req, res) => {
     } catch (error) { return json(res, 400, { error: error.message }); }
   }
 
-  let user;\n  try { user = await userSession(req); }\n  catch { return json(res, 503, { error: "authentication service unavailable" }); }
+  let user;
+  try { user = await userSession(req); }
+  catch { return json(res, 503, { error: "authentication service unavailable" }); }
   if (req.method === "GET" && url.pathname === "/api/auth/me") return json(res, 200, { authenticated: !!user, user: user ? { id: user.id, username: user.username } : null });
   if (req.method === "POST" && url.pathname === "/api/auth/logout") {
     if (!sameOrigin(req)) return json(res, 403, { error: "origin check failed" });
