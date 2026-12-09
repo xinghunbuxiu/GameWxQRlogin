@@ -81,6 +81,43 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   assert.match(login.headers.get("set-cookie"), /^lixh_browser_console=/);
   const cookie = login.headers.get("set-cookie").split(";")[0];
   const headers = { cookie, origin, "content-type": "application/json" };
+  const registeredClient = await fetch(base + "/api/admin/oauth-clients", {
+    method: "POST", headers,
+    body: JSON.stringify({
+      clientName: "Integration MCP Client",
+      clientType: "public",
+      redirectUris: ["https://client.example/callback"],
+      allowedScopes: ["browser.sessions.read", "browser.sessions.create"],
+      allowedResources: ["https://resource.example/mcp"]
+    })
+  });
+  assert.equal(registeredClient.status, 201);
+  const oauthClient = (await registeredClient.json()).client;
+  const oauthParams = new URLSearchParams({
+    response_type: "code",
+    client_id: oauthClient.id,
+    redirect_uri: "https://client.example/callback",
+    scope: "browser.sessions.read browser.sessions.create",
+    state: "integration-state-value-123456",
+    code_challenge: "A".repeat(43),
+    code_challenge_method: "S256",
+    resource: "https://resource.example/mcp"
+  });
+  const authorizationPage = await fetch(base + "/oauth/authorize?" + oauthParams, { headers: { cookie } });
+  assert.equal(authorizationPage.status, 200);
+  assert.match(authorizationPage.headers.get("content-security-policy"), /default-src 'none'/);
+  assert.match(await authorizationPage.text(), /Approve/);
+  const consentBody = new URLSearchParams({ ...Object.fromEntries(oauthParams), decision: "approve" });
+  const consent = await fetch(base + "/oauth/authorize/consent", {
+    method: "POST",
+    headers: { cookie, origin, "content-type": "application/x-www-form-urlencoded" },
+    body: consentBody
+  });
+  assert.equal(consent.status, 302);
+  const callback = new URL(consent.headers.get("location"));
+  assert.equal(callback.origin + callback.pathname, "https://client.example/callback");
+  assert.equal(callback.searchParams.get("state"), "integration-state-value-123456");
+  assert.ok(callback.searchParams.get("code"), "approved consent must issue a one-time authorization code");
   const created = await fetch(base + "/api/lixh-browser/sessions", { method: "POST", headers, body: JSON.stringify({ profile: "android" }) });
   assert.equal(created.status, 201);
   assert.equal((await created.json()).session.profile, "android");
