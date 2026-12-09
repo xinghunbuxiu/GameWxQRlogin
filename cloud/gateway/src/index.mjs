@@ -48,6 +48,12 @@ function canonicalOAuthIssuer() {
     return value.origin;
   } catch { return null; }
 }
+function protectedResourceMetadataPath() {
+  try {
+    const resourcePath = new URL(resourceAudience).pathname;
+    return "/.well-known/oauth-protected-resource" + (resourcePath === "/" ? "" : resourcePath);
+  } catch { return null; }
+}
 function requiredBrowserScope(method, pathname) {
   if (pathname === "/api/lixh-browser/sessions") {
     if (method === "GET") return oauthScope.sessionsRead;
@@ -251,7 +257,7 @@ const server = createServer(async (req, res) => {
 
   if (req.method === "GET" && (
       url.pathname === "/.well-known/oauth-authorization-server" ||
-      url.pathname === "/.well-known/oauth-protected-resource"
+      url.pathname === protectedResourceMetadataPath()
   )) {
     const issuer = canonicalOAuthIssuer();
     if (!issuer || !resourceAudience) return json(res, 503, { error: "OAuth metadata is not configured" });
