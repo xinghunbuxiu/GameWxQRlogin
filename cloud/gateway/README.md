@@ -19,7 +19,7 @@ Start PostgreSQL, Worker and Gateway as separate services. The Worker must remai
 
 The first Gateway startup against an empty database creates the administrator with a per-user salted scrypt password hash. Initialization is protected by a PostgreSQL transaction-scoped advisory lock. Once any user exists, bootstrap credentials are ignored and are no longer required.
 
-## Security properties
+## Administrator API\n\n- `GET /api/admin/users`: list accounts and their status.\n- `POST /api/admin/users`: create a regular user with a username and initial password.\n- `PATCH /api/admin/users/:id/status`: activate, disable or lock a user. The last active administrator and the current administrator cannot be disabled through this endpoint.\n- These routes require the persisted `admin` role and same-origin checks for mutations. User creation and status changes are written to the security audit table.\n\n## Security properties
 
 - Login sessions use 256-bit opaque random tokens. Only SHA-256 token hashes are stored in PostgreSQL.
 - Passwords are stored as salted scrypt hashes; plaintext passwords are never persisted.
