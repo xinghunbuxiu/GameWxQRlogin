@@ -21,7 +21,7 @@ async function waitFor(url, child) {
   throw new Error("gateway health check timed out");
 }
 
-test("gateway authenticates users, proxies owned sessions and protects Worker token", async t => {
+test("gateway authenticates users, proxies owned sessions and protects Worker token", { skip: !process.env.LIXH_BROWSER_DATABASE_URL }, async t => {
   const workerPort = await freePort();
   const gatewayPort = await freePort();
   const workerSessions = new Set();
