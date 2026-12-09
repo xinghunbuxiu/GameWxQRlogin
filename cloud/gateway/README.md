@@ -1,28 +1,40 @@
 # Lixh Browser Console Gateway
 
-Node.js 22 same-origin BFF for the PC console. It is the only component that stores the Worker bearer token.
+Node.js 22 same-origin BFF. The Gateway is the only component that stores the Worker bearer token and the authority for user identity and browser-session ownership.
 
 ## Required environment
 
-- `LIXH_BROWSER_DATABASE_URL`: PostgreSQL connection string. Required for Gateway startup; migrations run under a PostgreSQL advisory lock and applied migration checksums are immutable.
-
-- `LIXH_BROWSER_CONSOLE_PASSWORD`: first-version single-admin password.
-- `LIXH_BROWSER_COOKIE_SECRET`: long random secret (at least 32 random bytes).
+- `LIXH_BROWSER_DATABASE_URL`: PostgreSQL connection string. Required at startup. The Gateway applies checksum-verified migrations under a PostgreSQL advisory lock.
 - `LIXH_BROWSER_WORKER_TOKEN`: must match the Worker token.
 - `LIXH_BROWSER_WORKER_URL`: defaults to `http://127.0.0.1:4318`.
 - `LIXH_BROWSER_GATEWAY_HOST`: defaults to `127.0.0.1`.
 - `LIXH_BROWSER_GATEWAY_PORT`: defaults to `4319`.
 - `LIXH_BROWSER_COOKIE_SECURE=true`: required behind HTTPS in production; leave false only for local HTTP development.
+- `LIXH_BROWSER_BOOTSTRAP_USERNAME`: initial administrator name; defaults to `admin`.
+- `LIXH_BROWSER_BOOTSTRAP_PASSWORD`: initial administrator password (12-1024 characters), required only while the database has no users. Remove it after the first successful startup.
 
-Start Worker and Gateway as separate processes. The Worker must remain loopback-only. Put the console and gateway behind the same-origin reverse proxy; route `/api/*` to the gateway and other paths to the console static site.
+## Startup
 
-## Security properties and limits
+Start PostgreSQL, Worker and Gateway as separate services. The Worker must remain on the private control network. Put the Console and Gateway behind the same-origin reverse proxy; route `/api/*` to the Gateway and other paths to the Console static site.
 
-- Opaque random, HttpOnly, SameSite=Strict, expiring session cookie; only its SHA-256 hash is stored in PostgreSQL.
-- Same-origin check for login, logout and all state-changing API requests.
-- Worker bearer token is only sent by the gateway to the loopback Worker.
-- Session ownership is checked for every session-specific route.
-- Login failure throttling is in-memory and per remote IP.
-- Gateway session ownership is currently in-memory. Restarting the gateway loses ownership records; the Worker itself also stores sessions in memory. This is a development MVP, not multi-user production infrastructure.
-- Single shared administrator password; no user provisioning, MFA, password reset or durable identity store yet.
-- Deploy only behind HTTPS and a trusted reverse proxy. Do not expose the Worker or gateway directly to the public internet.
+The first Gateway startup against an empty database creates the administrator with a per-user salted scrypt password hash. Initialization is protected by a PostgreSQL transaction-scoped advisory lock. Once any user exists, bootstrap credentials are ignored and are no longer required.
+
+## Security properties
+
+- Login sessions use 256-bit opaque random tokens. Only SHA-256 token hashes are stored in PostgreSQL.
+- Passwords are stored as salted scrypt hashes; plaintext passwords are never persisted.
+- Login sessions, user identities and browser-session ownership survive Gateway restarts.
+- Session ownership is checked against the authenticated database user on every session-specific route.
+- Logout revokes the database session immediately.
+- Login and logout, plus state-changing browser API requests, require a same-origin request.
+- Cookies are HttpOnly, SameSite=Strict, expiring, and Secure when HTTPS is enabled.
+- Worker credentials are sent only from Gateway to Worker and are never returned to Console.
+- Login failure throttling is currently in-memory and per remote IP; it resets on Gateway restart.
+
+## Explicit limitations
+
+- Worker browser processes are still in-memory. A Worker restart terminates browser sessions; the Gateway reconciles and closes stale ownership records when it next lists sessions.
+- User lifecycle administration, roles, MFA, password reset, OAuth authorization endpoints, token issuance and delegated scopes are not implemented yet.
+- The current bootstrap account is the first administrator, not a complete account-management workflow.
+
+Do not expose the Worker or Gateway directly to the public internet. Deploy behind HTTPS and a trusted reverse proxy.
