@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod/v4";
 
 const sessionId = z.string().uuid();
 const tabId = z.string().uuid();
@@ -19,7 +19,7 @@ function textResult(data) {
   return { content: [{ type: "text", text: JSON.stringify(data) }] };
 }
 function register(server, name, description, inputSchema, invoke) {
-  server.registerTool(name, { description, inputSchema }, async args => {
+  server.registerTool(name, { description, inputSchema: z.object(inputSchema) }, async args => {
     try {
       const result = await invoke(args);
       if (result?.kind === "image") {
