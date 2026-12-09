@@ -6,7 +6,7 @@ Independent MCP Streamable HTTP adapter built on the official MCP TypeScript SDK
 
 - `LIXH_BROWSER_MCP_GATEWAY_URL`: private Gateway origin; defaults to `http://gateway:4319`.
 - `LIXH_BROWSER_MCP_RESOURCE_URI`: canonical public HTTPS resource URI ending in `/mcp`. It must exactly match Gateway `LIXH_BROWSER_RESOURCE_AUDIENCE`.
-- `LIXH_BROWSER_MCP_OAUTH_ISSUER`: canonical public HTTPS OAuth issuer origin; must match Gateway `LIXH_BROWSER_OAUTH_ISSUER`.
+- `LIXH_BROWSER_MCP_OAUTH_ISSUER`: canonical public HTTPS OAuth issuer origin; must match Gateway `LIXH_BROWSER_OAUTH_ISSUER`. The issuer and `/mcp` resource URI must share the same public origin.
 - `LIXH_BROWSER_MCP_HOST`: listen host; defaults to `0.0.0.0`.
 - `LIXH_BROWSER_MCP_PORT`: listen port; defaults to `4320`.
 
