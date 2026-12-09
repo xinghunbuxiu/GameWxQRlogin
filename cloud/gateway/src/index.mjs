@@ -8,7 +8,7 @@ const workerToken = process.env.LIXH_BROWSER_WORKER_TOKEN ?? "";
 const adminPassword = process.env.LIXH_BROWSER_CONSOLE_PASSWORD ?? "";
 const cookieSecret = process.env.LIXH_BROWSER_COOKIE_SECRET ?? "";
 const secureCookie = process.env.LIXH_BROWSER_COOKIE_SECURE === "true";
-const cookieName = "gp_console";
+const cookieName = "lixh_browser_console";
 const sessionTtlMs = 8 * 60 * 60 * 1000;
 const loginAttemptTtlMs = 10 * 60 * 1000;
 const maxTrackedAuthSessions = 10_000;
