@@ -121,12 +121,36 @@ export function createAuthStore(pool) {
           "UPDATE app_users SET status = $2, updated_at = now() WHERE id = $1 RETURNING id, username, role, status",
           [userId, status]
         );
+        let closedBrowserSessionIds = [];
+        if (status !== "active") {
+          await client.query(
+            "UPDATE gateway_login_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
+            [userId]
+          );
+          await client.query(
+            "UPDATE oauth_access_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
+            [userId]
+          );
+          await client.query(
+            "UPDATE oauth_refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
+            [userId]
+          );
+          await client.query(
+            "UPDATE oauth_consents SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
+            [userId]
+          );
+          const closedSessions = await client.query(
+            "UPDATE browser_session_ownership SET closed_at = now() WHERE user_id = $1 AND closed_at IS NULL RETURNING worker_session_id",
+            [userId]
+          );
+          closedBrowserSessionIds = closedSessions.rows.map(row => row.worker_session_id);
+        }
         await client.query(
           "INSERT INTO security_audit_events (actor_user_id, event_type, subject_type, subject_id, outcome, metadata) VALUES ($1, 'identity.user.status_changed', 'user', $2, 'success', $3::jsonb)",
-          [actorUserId, userId, JSON.stringify({ status })]
+          [actorUserId, userId, JSON.stringify({ status, closedBrowserSessions: closedBrowserSessionIds.length })]
         );
         await client.query("COMMIT");
-        return updated.rows[0];
+        return { ...updated.rows[0], closedBrowserSessionIds };
       } catch (error) {
         await client.query("ROLLBACK");
         throw error;
