@@ -47,7 +47,7 @@ export function registerBrowserTools(server, gateway, token) {
 
   register(server, "lixh_browser_navigate",
     "Navigate the active tab in one of your browser sessions to an HTTP or HTTPS URL.",
-    { session_id: sessionId, url: z.string().url().max(2048) },
+    { session_id: sessionId, url: z.string().url().max(2048).refine(value => ["http:", "https:"].includes(new URL(value).protocol), "Only HTTP(S) URLs are supported") },
     ({ session_id, url }) => call(sessionPath(session_id), "POST", { url }));
 
   for (const direction of ["back", "forward"]) {
