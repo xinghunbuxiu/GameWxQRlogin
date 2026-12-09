@@ -1,0 +1,45 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createDatabase } from "./database.mjs";
+
+test("database configuration is explicit", () => {
+  assert.throws(() => createDatabase(""), /LIXH_BROWSER_DATABASE_URL is required/);
+});
+
+test("database migrations create durable identity and resource-bound token tables", async t => {
+  const connectionString = process.env.LIXH_BROWSER_DATABASE_URL;
+  if (!connectionString) {
+    t.skip("PostgreSQL integration service is not configured");
+    return;
+  }
+  const database = createDatabase(connectionString);
+  t.after(() => database.close());
+  await database.migrate();
+  const result = await database.pool.query(`
+    SELECT table_name
+    FROM information_schema.tables
+    WHERE table_schema = 'public'
+      AND table_name = ANY($1::text[])
+    ORDER BY table_name
+  `, [[
+    "app_users",
+    "oauth_clients",
+    "oauth_consents",
+    "oauth_authorization_codes",
+    "oauth_access_tokens",
+    "oauth_refresh_tokens",
+    "gateway_login_sessions",
+    "browser_session_ownership",
+    "security_audit_events",
+    "schema_migrations"
+  ]]);
+  assert.equal(result.rowCount, 10);
+  const resourceColumns = await database.pool.query(`
+    SELECT table_name
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND column_name = 'resource'
+      AND table_name = ANY($1::text[])
+  `, [["oauth_authorization_codes", "oauth_access_tokens", "oauth_refresh_tokens"]]);
+  assert.equal(resourceColumns.rowCount, 3);
+});
