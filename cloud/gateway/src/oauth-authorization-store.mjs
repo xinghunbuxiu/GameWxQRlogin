@@ -81,8 +81,8 @@ export function createOAuthAuthorizationStore(pool) {
           [userId, clientId, scopes]
         );
         await connection.query(
-          "INSERT INTO security_audit_events (actor_user_id, client_id, event_type, subject_type, subject_id, outcome, metadata) VALUES ($1, $2, 'oauth.consent.granted', 'oauth_consent', $1::text, 'success', $3::jsonb)",
-          [actorUserId, clientId, JSON.stringify({ scopes })]
+          "INSERT INTO security_audit_events (actor_user_id, client_id, event_type, subject_type, subject_id, outcome, metadata) VALUES ($1, $2, 'oauth.consent.granted', 'oauth_consent', $4::text, 'success', $3::jsonb)",
+          [actorUserId, clientId, JSON.stringify({ scopes }), actorUserId]
         );
         await connection.query("COMMIT");
       } catch (error) {
