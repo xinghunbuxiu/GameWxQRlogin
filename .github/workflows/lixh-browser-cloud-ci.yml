@@ -137,6 +137,19 @@ jobs:
           }
           if (!mcpReady) throw new Error("MCP adapter did not become ready");
 
+          const invalidBearer = await fetch("http://mcp:4320/mcp", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              authorization: "Bearer " + "A".repeat(43)
+            },
+            body: JSON.stringify({
+              jsonrpc: "2.0", id: 1, method: "initialize",
+              params: { protocolVersion: "2026-07-28", capabilities: {}, clientInfo: { name: "ci", version: "1.0.0" } }
+            })
+          });
+          if (invalidBearer.status !== 401) throw new Error("MCP adapter accepted an invalid OAuth bearer token");
+
           const mcpChallenge = await fetch("http://mcp:4320/mcp", {
             method: "POST",
             headers: { "content-type": "application/json" },
