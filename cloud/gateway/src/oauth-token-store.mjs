@@ -28,9 +28,9 @@ async function insertTokenPair(connection, grant, familyId) {
   const refreshToken = newOpaqueToken();
   await connection.query(
     `INSERT INTO oauth_access_tokens
-      (token_hash, client_id, user_id, scopes, resource, expires_at)
-     VALUES ($1, $2, $3, $4, $5, now() + ($6 * interval '1 second'))`,
-    [digest(accessToken), grant.client_id, grant.user_id, grant.scopes, grant.resource, accessTokenLifetimeSeconds]
+      (token_hash, family_id, client_id, user_id, scopes, resource, expires_at)
+     VALUES ($1, $2, $3, $4, $5, $6, now() + ($7 * interval '1 second'))`,
+    [digest(accessToken), familyId, grant.client_id, grant.user_id, grant.scopes, grant.resource, accessTokenLifetimeSeconds]
   );
   await connection.query(
     `INSERT INTO oauth_refresh_tokens
@@ -133,8 +133,8 @@ export function createOAuthTokenStore(pool) {
             [grant.family_id]
           );
           await connection.query(
-            "UPDATE oauth_access_tokens SET revoked_at = now() WHERE client_id = $1 AND user_id = $2 AND revoked_at IS NULL",
-            [grant.client_id, grant.user_id]
+            "UPDATE oauth_access_tokens SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL",
+            [grant.family_id]
           );
           await connection.query(
             "INSERT INTO security_audit_events (client_id, event_type, subject_type, subject_id, outcome, metadata) VALUES ($1, 'oauth.refresh.replay_detected', 'oauth_refresh_family', $2, 'denied', '{}'::jsonb)",
@@ -183,8 +183,8 @@ export function createOAuthTokenStore(pool) {
             [refresh.rows[0].family_id]
           );
           await connection.query(
-            "UPDATE oauth_access_tokens SET revoked_at = now() WHERE client_id = $1 AND user_id = $2 AND revoked_at IS NULL",
-            [clientId, refresh.rows[0].user_id]
+            "UPDATE oauth_access_tokens SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL",
+            [refresh.rows[0].family_id]
           );
         }
         await connection.query("COMMIT");
