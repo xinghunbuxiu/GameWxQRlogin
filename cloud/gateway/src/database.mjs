@@ -24,7 +24,7 @@ export function createDatabase(connectionString) {
       try {
         await client.query("SELECT pg_advisory_lock($1)", [migrationLockId]);
         await client.query("CREATE TABLE IF NOT EXISTS schema_migrations (version text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())");
-        const files = (await readdir(migrationDirectory)).filter(name => /^\\d+_[a-z0-9_]+\\.sql$/.test(name)).sort();
+        const files = (await readdir(migrationDirectory)).filter(name => /^[0-9]+_[a-z0-9_]+\.sql$/.test(name)).sort();
         for (const name of files) {
           const sql = await readFile(join(migrationDirectory, name), "utf8");
           const checksum = createHash("sha256").update(sql).digest("hex");
