@@ -110,7 +110,7 @@ function recordLoginFailure(ip) {
   }
 }
 if (!workerToken) {
-  process.stderr.write("Missing required env: LIXH_BROWSER_BOOTSTRAP_PASSWORD (minimum 12 characters), LIXH_BROWSER_WORKER_TOKEN\\n");
+  process.stderr.write("Missing required env: LIXH_BROWSER_WORKER_TOKEN\\n");
   process.exit(1);
 }
 
