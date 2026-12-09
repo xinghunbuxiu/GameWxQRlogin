@@ -1,13 +1,13 @@
 # Lixh Browser Identity and OAuth Architecture
 
 Date: 2026-12-09  
-Status: Architecture decision; PostgreSQL persistence and the first durable identity slice are implemented. OAuth protocol endpoints are not implemented.
+Status: Architecture decision; durable identity, administrator Client registry, authorization/Consent, PKCE token exchange, refresh rotation and revocation are implemented and CI-tested. OAuth discovery and Resource Server integration remain incomplete.
 
 ## 1. Decision
 
 Use PostgreSQL as the durable identity and authorization store. The Gateway is the OAuth 2.1 Authorization Server and the authority for browser-session ownership. The future `lixh-browser-mcp-server` is an independently deployable OAuth-protected Resource Server / MCP protocol adapter. It delegates every browser operation to the Gateway and does not own browser business logic.
 
-The existing single-admin password endpoint remains a temporary Console bootstrap path only. It is not an OAuth grant and must not be accepted by MCP endpoints.
+The Console password login remains a first-party Gateway session mechanism only. It is not an OAuth grant and must not be accepted by MCP endpoints.
 
 ## 2. Trust boundaries
 
@@ -21,7 +21,7 @@ The existing single-admin password endpoint remains a temporary Console bootstra
 
 Implement authorization code grant with PKCE S256 as the only initial delegated-user grant.
 
-Required protocol behavior:
+Required protocol behavior and current implementation status:
 - Authorization endpoint with strict client registration, exact redirect URI matching, response type `code`, state, PKCE S256, requested scopes and resource indicator.
 - User authentication and explicit consent before issuing a code.
 - Single-use authorization codes with short expiry; store only a cryptographic hash.
