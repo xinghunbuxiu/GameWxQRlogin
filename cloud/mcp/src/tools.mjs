@@ -18,7 +18,7 @@ const actionSchema = z.discriminatedUnion("type", [
 function textResult(data) {
   return { content: [{ type: "text", text: JSON.stringify(data) }] };
 }
-function register(server, gateway, token, name, description, inputSchema, invoke) {
+function register(server, name, description, inputSchema, invoke) {
   server.registerTool(name, { description, inputSchema }, async args => {
     try {
       const result = await invoke(args);
@@ -30,14 +30,13 @@ function register(server, gateway, token, name, description, inputSchema, invoke
       return { ...textResult({ error: error instanceof Error ? error.message : "Browser operation failed" }), isError: true };
     }
   });
-  return gateway;
 }
 
 export function registerBrowserTools(server, gateway, token) {
   const call = (path, method = "GET", body) => gateway.request({ token, path, method, body });
   const sessionPath = id => `/api/lixh-browser/sessions/${id}`;
 
-  register(server, gateway, token, "lixh_browser_list_sessions",
+  register(server, "lixh_browser_list_sessions",
     "List browser sessions owned by the authenticated OAuth user.",
     {}, () => call("/api/lixh-browser/sessions"));
 
