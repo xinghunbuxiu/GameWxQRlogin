@@ -325,6 +325,25 @@ const server = createServer(async (req, res) => {
     }
   }
 
+  if (req.method === "GET" && url.pathname === "/api/oauth/validate") {
+    const authorization = req.headers.authorization ?? "";
+    if (!authorization.startsWith("Bearer ") || !resourceAudience) {
+      return json(res, 401, { active: false }, { "www-authenticate": 'Bearer error="invalid_token"' });
+    }
+    try {
+      const principal = await oauthTokenStore.authenticateAccessToken({
+        token: authorization.slice(7), resource: resourceAudience
+      });
+      if (!principal) return json(res, 401, { active: false }, { "www-authenticate": 'Bearer error="invalid_token"' });
+      return json(res, 200, {
+        active: true, client_id: principal.clientId,
+        resource: principal.resource, scopes: principal.scopes
+      });
+    } catch {
+      return json(res, 503, { error: "token validation unavailable" });
+    }
+  }
+
   let user;
   try { user = await userSession(req, url.pathname, req.method); }
   catch { return json(res, 503, { error: "authentication service unavailable" }); }
