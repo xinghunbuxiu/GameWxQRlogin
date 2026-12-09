@@ -134,14 +134,14 @@ const server = createServer(async (req, res) => {
       }
       loginAttempts.delete(ip);
       const session = await authStore.createSession(authenticatedUser.id);
-      return json(res, 200, { authenticated: true, user: { id: authenticatedUser.id, username: authenticatedUser.username } }, { "set-cookie": cookieHeader(session.token, authSessionLifetimeSeconds) });
+      return json(res, 200, { authenticated: true, user: { id: authenticatedUser.id, username: authenticatedUser.username, role: authenticatedUser.role } }, { "set-cookie": cookieHeader(session.token, authSessionLifetimeSeconds) });
     } catch (error) { return json(res, 400, { error: error.message }); }
   }
 
   let user;
   try { user = await userSession(req); }
   catch { return json(res, 503, { error: "authentication service unavailable" }); }
-  if (req.method === "GET" && url.pathname === "/api/auth/me") return json(res, 200, { authenticated: !!user, user: user ? { id: user.id, username: user.username } : null });
+  if (req.method === "GET" && url.pathname === "/api/auth/me") return json(res, 200, { authenticated: !!user, user: user ? { id: user.id, username: user.username, role: user.role } : null });
   if (req.method === "POST" && url.pathname === "/api/auth/logout") {
     if (!sameOrigin(req)) return json(res, 403, { error: "origin check failed" });
     await authStore.revokeSession(cookieToken(req));
