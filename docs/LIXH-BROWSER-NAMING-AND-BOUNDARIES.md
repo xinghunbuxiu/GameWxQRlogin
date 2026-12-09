@@ -39,7 +39,7 @@ The current Playwright feature branch remains `feature/gamepilot-playwright-clou
 
 ## Authentication and MCP boundary
 
-The Gateway now persists user identities, salted scrypt password hashes, opaque login-session hashes and browser-session ownership in PostgreSQL. The initial administrator is created once from bootstrap environment configuration. This is not yet a complete user-management system or OAuth 2.1 authorization server: account lifecycle administration, roles, MFA, consent, token issuance, delegated scopes and MCP authorization remain unimplemented.
+The Gateway now persists user identities, salted scrypt password hashes, opaque login-session hashes, admin/user roles and browser-session ownership in PostgreSQL. The initial administrator is created once from bootstrap environment configuration. Administrators can create users, list accounts and disable or reactivate accounts. Cross-user session isolation is integration-tested. This is not yet an OAuth 2.1 authorization server: MFA, password reset, consent, token issuance, delegated scopes and MCP authorization remain unimplemented.
 
 The future MCP Server must be an independently installable/publishable protocol adapter. It must delegate business operations to the Gateway rather than duplicate Worker/session logic. OAuth 2.0 authorization, caller identity propagation, per-user/session ownership and least-privilege scopes must be implemented and tested before claiming multi-user MCP support.
 
