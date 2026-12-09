@@ -56,7 +56,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   const launchGateway = () => {
     const child = spawn(process.execPath, ["src/index.mjs"], {
       cwd: new URL("..", import.meta.url),
-      env: { ...process.env, LIXH_BROWSER_GATEWAY_PORT: String(gatewayPort), LIXH_BROWSER_WORKER_URL: `http://127.0.0.1:${workerPort}`, LIXH_BROWSER_WORKER_TOKEN: "worker-secret", LIXH_BROWSER_BOOTSTRAP_USERNAME: "admin", LIXH_BROWSER_BOOTSTRAP_PASSWORD: "admin-password-strong", LIXH_BROWSER_RESOURCE_AUDIENCE: "https://resource.example/mcp" },
+      env: { ...process.env, LIXH_BROWSER_GATEWAY_PORT: String(gatewayPort), LIXH_BROWSER_WORKER_URL: `http://127.0.0.1:${workerPort}`, LIXH_BROWSER_WORKER_TOKEN: "worker-secret", LIXH_BROWSER_BOOTSTRAP_USERNAME: "admin", LIXH_BROWSER_BOOTSTRAP_PASSWORD: "admin-password-strong", LIXH_BROWSER_RESOURCE_AUDIENCE: "https://resource.example/mcp", LIXH_BROWSER_OAUTH_ISSUER: `http://127.0.0.1:${gatewayPort}` },
       stdio: ["ignore", "pipe", "pipe"]
     });
     child.diagnosticOutput = "";
@@ -76,6 +76,18 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   await waitFor(base + "/health", gateway);
   const health = await fetch(base + "/health");
   assert.equal((await health.json()).service, "lixh-browser-gateway");
+  const serverMetadataResponse = await fetch(base + "/.well-known/oauth-authorization-server");
+  assert.equal(serverMetadataResponse.status, 200);
+  const serverMetadata = await serverMetadataResponse.json();
+  assert.equal(serverMetadata.issuer, base);
+  assert.equal(serverMetadata.authorization_endpoint, base + "/oauth/authorize");
+  assert.deepEqual(serverMetadata.code_challenge_methods_supported, ["S256"]);
+  assert.deepEqual(serverMetadata.grant_types_supported, ["authorization_code", "refresh_token"]);
+  const resourceMetadataResponse = await fetch(base + "/.well-known/oauth-protected-resource");
+  assert.equal(resourceMetadataResponse.status, 200);
+  const resourceMetadata = await resourceMetadataResponse.json();
+  assert.equal(resourceMetadata.resource, "https://resource.example/mcp");
+  assert.deepEqual(resourceMetadata.authorization_servers, [base]);
   const origin = base;
   const wrongSchemeLogin = await fetch(base + "/api/auth/login", { method: "POST", headers: { origin: base.replace("http://", "https://"), "content-type": "application/json" }, body: JSON.stringify({ password: "admin-password-strong" }) });
   assert.equal(wrongSchemeLogin.status, 403, "same host with a different origin scheme must be rejected");
