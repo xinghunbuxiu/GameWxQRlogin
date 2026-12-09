@@ -119,7 +119,8 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
     consent = await fetch(base + "/oauth/authorize/consent", {
       method: "POST",
       headers: { cookie, origin, "content-type": "application/x-www-form-urlencoded" },
-      body: consentBody
+      body: consentBody,
+      redirect: "manual"
     });
   } catch (error) {
     throw new Error(`Consent request transport failed: ${error.message}\\n${gateway.diagnosticOutput}`);
