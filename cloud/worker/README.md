@@ -1,4 +1,4 @@
-# GamePilot Playwright Worker (prototype)
+# Lixh Browser Playwright Worker (prototype)
 
 Phase A/B and an initial guarded-navigation spike.
 
@@ -7,17 +7,17 @@ Phase A/B and an initial guarded-navigation spike.
 - Node.js 22+
 - Install dependencies: `npm install`
 - Install browsers: `npx playwright install chromium webkit`
-- Set `GAMEPILOT_WORKER_TOKEN` to a long random secret.
+- Set `LIXH_BROWSER_WORKER_TOKEN` to a long random secret.
 
 ## Run
 
 ```sh
 npm install
 npx playwright install chromium webkit
-GAMEPILOT_WORKER_TOKEN='replace-with-a-long-random-secret' npm run dev
+LIXH_BROWSER_WORKER_TOKEN='replace-with-a-long-random-secret' npm run dev
 ```
 
-The worker binds to loopback by default (`GAMEPILOT_WORKER_HOST=127.0.0.1`). The isolated container deployment overrides this to `0.0.0.0` only inside its private Docker network. The worker exposes:
+The worker binds to loopback by default (`LIXH_BROWSER_WORKER_HOST=127.0.0.1`). The isolated container deployment overrides this to `0.0.0.0` only inside its private Docker network. The worker exposes:
 
 - `GET /health` — process health and Node version.
 - `POST /v1/sessions` — create a session with `{"profile":"android"}` or `{"profile":"iphone"}`.
@@ -50,7 +50,7 @@ Android uses Playwright Chromium with the Pixel 7 descriptor. iPhone uses Playwr
 A first-pass deployment stack is provided in `cloud/deploy/compose.yaml`:
 
 - The Gateway and Worker share an internal-only Docker network; neither has a direct Internet route.
-- The Worker browser processes use `GAMEPILOT_EGRESS_PROXY` (required when `NODE_ENV=production`) and send HTTPS CONNECT traffic through the Squid proxy. The Worker does not resolve public hostnames itself; Squid performs DNS resolution and destination-IP filtering.
+- The Worker browser processes use `LIXH_BROWSER_EGRESS_PROXY` (required when `NODE_ENV=production`) and send HTTPS CONNECT traffic through the Squid proxy. The Worker does not resolve public hostnames itself; Squid performs DNS resolution and destination-IP filtering.
 - Only the proxy is attached to the external Docker bridge. Compose `gw_priority` explicitly selects the `internet` network as its default gateway and leaves `control` at lower priority. Squid denies non-CONNECT traffic, non-443 ports and destination ranges for private, loopback, link-local, metadata, documentation, multicast and other special-use networks.
 - The Gateway is published only on host loopback at `127.0.0.1:4319`; terminate HTTPS at a trusted reverse proxy and preserve the original Host/Origin relationship.
 - Worker and Gateway run as unprivileged users with read-only root filesystems, dropped Linux capabilities, no-new-privileges, process/memory/CPU limits and temporary writable filesystems. Trace/screenshot artifacts use a private named volume.
