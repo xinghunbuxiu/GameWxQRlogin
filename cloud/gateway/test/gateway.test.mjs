@@ -178,6 +178,20 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
     body: new URLSearchParams({ request_id: pendingRequestId, decision: "approve" })
   });
   assert.equal(consentReplay.status, 400, "a pending authorization request must be consumed exactly once");
+  const deniedPage = await fetch(base + "/oauth/authorize?" + oauthParams, { headers: { cookie } });
+  const deniedHtml = await deniedPage.text();
+  const deniedRequestId = deniedHtml.match(/name="request_id" value="([^"]+)"/)?.[1];
+  assert.ok(deniedRequestId);
+  const deniedConsent = await fetch(base + "/oauth/authorize/consent", {
+    method: "POST",
+    headers: { cookie, origin, "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ request_id: deniedRequestId, decision: "deny" }),
+    redirect: "manual"
+  });
+  assert.equal(deniedConsent.status, 302);
+  const deniedCallback = new URL(deniedConsent.headers.get("location"));
+  assert.equal(deniedCallback.searchParams.get("error"), "access_denied");
+  assert.equal(deniedCallback.searchParams.has("code"), false);
   const tokenEndpoint = base + "/oauth/token";
   const exchange = async form => fetch(tokenEndpoint, {
     method: "POST",
