@@ -39,7 +39,8 @@ The first Gateway startup against an empty database creates the administrator wi
 - `POST /oauth/token`: Authorization Code + PKCE S256 exchange and Refresh Token rotation.
 - `POST /oauth/revoke`: Access Token or Refresh Token revocation.
 - `GET /.well-known/oauth-authorization-server`: Authorization Server metadata.
-- `GET /.well-known/oauth-protected-resource`: Protected Resource metadata for the configured resource audience.
+- `GET /.well-known/oauth-protected-resource/{resource-path}`: path-specific Protected Resource metadata for the configured resource audience.
+- `GET /api/oauth/validate`: validates the caller's opaque Access Token against the configured resource audience; returns only active status, client ID, resource and granted scopes.
 - Public Clients use `none` client authentication and PKCE. Confidential Clients use `client_secret_basic`; the generated secret is returned once and only its SHA-256 hash is stored.
 - Access Tokens are opaque, stored as hashes, expire after 15 minutes and are bound to an exact resource audience. Refresh Tokens rotate on use; replay revokes the token family.
 - When `LIXH_BROWSER_RESOURCE_AUDIENCE` is configured, Gateway browser APIs also accept OAuth Bearer Tokens. The Gateway validates token expiry, revocation, active user/client, exact audience and the route-specific scope before checking durable session ownership.
@@ -59,8 +60,8 @@ The first Gateway startup against an empty database creates the administrator wi
 
 ## Explicit limitations
 
-- OAuth discovery metadata and Protected Resource metadata are not implemented.
-- The independent `lixh-browser-mcp-server` adapter and its end-to-end OAuth integration are not implemented.
+- OAuth discovery metadata and Gateway Bearer Resource Server enforcement are implemented.
+- The independent `lixh-browser-mcp-server` adapter is implemented as a separate Compose service; complete production-client OAuth interoperability and protocol conformance testing remain outstanding.
 - Backup/restore verification, MFA, password reset, full user-management UI and durable login-rate-limit state remain future work.
 - Worker browser processes are in-memory. A Worker restart terminates browser sessions; the Gateway reconciles stale ownership when it next lists sessions.
 
