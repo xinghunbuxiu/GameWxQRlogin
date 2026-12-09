@@ -28,16 +28,16 @@ async function verifyPassword(password, encoded) {
 export function createAuthStore(pool) {
   return {
     async bootstrapAdministrator(username, password) {
-      if (!username || !password || password.length < 12) {
-        throw new Error("LIXH_BROWSER_BOOTSTRAP_USERNAME and a password of at least 12 characters are required");
-      }
-      const passwordHash = await hashPassword(password);
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
         await client.query("SELECT pg_advisory_xact_lock($1)", [781204992]);
         const existing = await client.query("SELECT id FROM app_users LIMIT 1");
         if (existing.rowCount === 0) {
+          if (!username || typeof password !== "string" || password.length < 12 || password.length > 1024) {
+            throw new Error("First startup requires LIXH_BROWSER_BOOTSTRAP_USERNAME and a 12-1024 character LIXH_BROWSER_BOOTSTRAP_PASSWORD");
+          }
+          const passwordHash = await hashPassword(password);
           await client.query(
             "INSERT INTO app_users (id, username, password_hash) VALUES ($1, $2, $3)",
             [randomUUID(), username, passwordHash]
