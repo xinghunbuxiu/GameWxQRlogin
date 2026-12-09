@@ -8,7 +8,7 @@ import { createDeviceContext, SessionManager } from "../dist/session-manager.js"
 import { chromium } from "playwright";
 
 const html = `<!doctype html>
-<html><head><title>GamePilot integration fixture</title></head>
+<html><head><title>Lixh Browser integration fixture</title></head>
 <body>
   <form>
     <label>Email <input id="email" type="text"></label>
@@ -181,12 +181,12 @@ test("popup pages are registered, switchable and capped per session", { timeout:
     for (let i = 0; i < 60; i++) {
       tabs = await manager.listTabs(session.sessionId);
       const loadedPopup = tabs.find(tab => tab.tabId === popup.tabId);
-      if (loadedPopup?.url.endsWith("/popup") && loadedPopup.title === "GamePilot integration fixture") break;
+      if (loadedPopup?.url.endsWith("/popup") && loadedPopup.title === "Lixh Browser integration fixture") break;
       await new Promise(resolve => setTimeout(resolve, 50));
     }
     const loadedPopup = tabs.find(tab => tab.tabId === popup.tabId);
     assert.equal(loadedPopup?.url.endsWith("/popup"), true, "popup navigation should finish");
-    assert.equal(loadedPopup?.title, "GamePilot integration fixture", "popup document should be ready");
+    assert.equal(loadedPopup?.title, "Lixh Browser integration fixture", "popup document should be ready");
     const popupButtonReady = await manager.executeAction(session.sessionId, { type: "wait", selector: "#open-popup" });
     assert.equal(popupButtonReady.outcome, "success", "popup button should be visible before click");
     const nestedPopup = await manager.executeAction(session.sessionId, { type: "click", selector: "#open-popup" });
@@ -240,7 +240,7 @@ test("concurrent creates respect session capacity", { timeout: 120_000 }, async 
 
 test("failed session setup closes its context and removes partial artifacts", { timeout: 120_000 }, async () => {
   const validator = async input => ({ ok: true, url: new URL(input) });
-  const artifactRoot = await mkdtemp(join(tmpdir(), "gamepilot-create-cleanup-"));
+  const artifactRoot = await mkdtemp(join(tmpdir(), "lixh-browser-create-cleanup-"));
   let contextClosed = false;
   const contextFactory = async (browser, profile) => {
     const context = await createDeviceContext(browser, profile);
