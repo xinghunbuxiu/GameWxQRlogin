@@ -198,6 +198,13 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(form)
   });
+  const wrongAudience = await exchange({
+    grant_type: "authorization_code", client_id: oauthClient.id, code: authorizationCode,
+    redirect_uri: "https://client.example/callback", code_verifier: codeVerifier,
+    resource: "https://wrong-resource.example/mcp"
+  });
+  assert.equal(wrongAudience.status, 400);
+  assert.equal((await wrongAudience.json()).error, "invalid_grant");
   const wrongVerifier = await exchange({
     grant_type: "authorization_code", client_id: oauthClient.id, code: authorizationCode,
     redirect_uri: "https://client.example/callback", code_verifier: "x".repeat(43),
