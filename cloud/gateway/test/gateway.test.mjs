@@ -54,7 +54,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   await once(worker, "listening");
   const gateway = spawn(process.execPath, ["src/index.mjs"], {
     cwd: new URL("..", import.meta.url),
-    env: { ...process.env, GAMEPILOT_GATEWAY_PORT: String(gatewayPort), GAMEPILOT_WORKER_URL: `http://127.0.0.1:${workerPort}`, GAMEPILOT_WORKER_TOKEN: "worker-secret", GAMEPILOT_CONSOLE_PASSWORD: "admin-password", GAMEPILOT_COOKIE_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef" },
+    env: { ...process.env, LIXH_BROWSER_GATEWAY_PORT: String(gatewayPort), LIXH_BROWSER_WORKER_URL: `http://127.0.0.1:${workerPort}`, LIXH_BROWSER_WORKER_TOKEN: "worker-secret", LIXH_BROWSER_CONSOLE_PASSWORD: "admin-password", LIXH_BROWSER_COOKIE_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef" },
     stdio: "ignore"
   });
   t.after(async () => { gateway.kill("SIGTERM"); worker.close(); });
@@ -63,7 +63,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   const origin = base;
   const wrongSchemeLogin = await fetch(base + "/api/auth/login", { method: "POST", headers: { origin: base.replace("http://", "https://"), "content-type": "application/json" }, body: JSON.stringify({ password: "admin-password" }) });
   assert.equal(wrongSchemeLogin.status, 403, "same host with a different origin scheme must be rejected");
-  const unauth = await fetch(base + "/api/gamepilot/sessions");
+  const unauth = await fetch(base + "/api/lixh-browser/sessions");
   assert.equal(unauth.status, 401);
   const badLogin = await fetch(base + "/api/auth/login", { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ password: "wrong" }) });
   assert.equal(badLogin.status, 401);
@@ -71,15 +71,15 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   assert.equal(login.status, 200);
   const cookie = login.headers.get("set-cookie").split(";")[0];
   const headers = { cookie, origin, "content-type": "application/json" };
-  const created = await fetch(base + "/api/gamepilot/sessions", { method: "POST", headers, body: JSON.stringify({ profile: "android" }) });
+  const created = await fetch(base + "/api/lixh-browser/sessions", { method: "POST", headers, body: JSON.stringify({ profile: "android" }) });
   assert.equal(created.status, 201);
   assert.equal((await created.json()).session.profile, "android");
-  const screenshot = await fetch(base + "/api/gamepilot/sessions/123e4567-e89b-42d3-a456-426614174000/screenshot", { headers });
+  const screenshot = await fetch(base + "/api/lixh-browser/sessions/123e4567-e89b-42d3-a456-426614174000/screenshot", { headers });
   assert.equal(screenshot.status, 200);
   assert.equal(screenshot.headers.get("content-type"), "image/jpeg");
-  const throttledScreenshot = await fetch(base + "/api/gamepilot/sessions/123e4567-e89b-42d3-a456-426614174000/screenshot", { headers });
+  const throttledScreenshot = await fetch(base + "/api/lixh-browser/sessions/123e4567-e89b-42d3-a456-426614174000/screenshot", { headers });
   assert.equal(throttledScreenshot.status, 429);
-  const tabsUrl = base + "/api/gamepilot/sessions/123e4567-e89b-42d3-a456-426614174000/tabs";
+  const tabsUrl = base + "/api/lixh-browser/sessions/123e4567-e89b-42d3-a456-426614174000/tabs";
   const tabs = await fetch(tabsUrl, { headers });
   assert.equal(tabs.status, 200);
   assert.equal((await tabs.json()).tabs[0].active, true);
@@ -90,28 +90,28 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   assert.equal(activated.status, 200);
   const missingTab = await fetch(tabsUrl + "/423e4567-e89b-42d3-a456-426614174000/activate", { method: "POST", headers });
   assert.equal(missingTab.status, 404);
-  const ownershipAfterMissingTab = await fetch(base + "/api/gamepilot/sessions", { headers });
+  const ownershipAfterMissingTab = await fetch(base + "/api/lixh-browser/sessions", { headers });
   assert.equal((await ownershipAfterMissingTab.json()).sessions.length, 1, "a missing tab must not revoke its parent session ownership");
   const tabClosed = await fetch(tabsUrl + "/" + tabId + "/close", { method: "POST", headers });
   assert.equal(tabClosed.status, 200);
-  const missingTabs = await fetch(base + "/api/gamepilot/sessions/423e4567-e89b-42d3-a456-426614174000/tabs", { headers });
+  const missingTabs = await fetch(base + "/api/lixh-browser/sessions/423e4567-e89b-42d3-a456-426614174000/tabs", { headers });
   assert.equal(missingTabs.status, 404);
-  const events = await fetch(base + "/api/gamepilot/sessions/123e4567-e89b-42d3-a456-426614174000/events", { headers });
+  const events = await fetch(base + "/api/lixh-browser/sessions/123e4567-e89b-42d3-a456-426614174000/events", { headers });
   assert.equal(events.status, 200);
-  const closed = await fetch(base + "/api/gamepilot/sessions/123e4567-e89b-42d3-a456-426614174000/close", { method: "POST", headers });
+  const closed = await fetch(base + "/api/lixh-browser/sessions/123e4567-e89b-42d3-a456-426614174000/close", { method: "POST", headers });
   assert.equal(closed.status, 200);
   assert.equal(workerSessions.size, 0);
-  const recreated = await fetch(base + "/api/gamepilot/sessions", { method: "POST", headers, body: JSON.stringify({ profile: "android" }) });
+  const recreated = await fetch(base + "/api/lixh-browser/sessions", { method: "POST", headers, body: JSON.stringify({ profile: "android" }) });
   assert.equal(recreated.status, 201);
-  const beforeWorkerRestart = await fetch(base + "/api/gamepilot/sessions", { headers });
+  const beforeWorkerRestart = await fetch(base + "/api/lixh-browser/sessions", { headers });
   assert.equal((await beforeWorkerRestart.json()).sessions.length, 1);
   workerSessions.clear(); // Simulate a Worker restart losing its in-memory sessions.
-  const afterWorkerRestart = await fetch(base + "/api/gamepilot/sessions", { headers });
+  const afterWorkerRestart = await fetch(base + "/api/lixh-browser/sessions", { headers });
   assert.equal(afterWorkerRestart.status, 200);
   assert.deepEqual((await afterWorkerRestart.json()).sessions, [], "stale Gateway ownership must be pruned after Worker restart");
   const logout = await fetch(base + "/api/auth/logout", { method: "POST", headers });
   assert.equal(logout.status, 200);
-  const afterLogout = await fetch(base + "/api/gamepilot/sessions", { headers: { cookie } });
+  const afterLogout = await fetch(base + "/api/lixh-browser/sessions", { headers: { cookie } });
   assert.equal(afterLogout.status, 401);
 
   for (let i = 0; i < 8; i++) {
