@@ -39,8 +39,8 @@ const server = createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true, service: "lixh-browser-mcp" });
   }
   if (url.pathname !== config.endpointPath) return sendJson(res, 404, { error: "not found" });
-  if (req.method !== "POST") {
-    res.writeHead(405, { allow: "POST" });
+  if (!["POST", "GET", "DELETE"].includes(req.method ?? "")) {
+    res.writeHead(405, { allow: "POST, GET, DELETE" });
     return res.end();
   }
 
