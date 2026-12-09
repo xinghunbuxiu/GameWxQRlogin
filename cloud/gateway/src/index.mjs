@@ -1,13 +1,13 @@
 import { createServer } from "node:http";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
-const host = process.env.GAMEPILOT_GATEWAY_HOST ?? "127.0.0.1";
-const port = Number(process.env.GAMEPILOT_GATEWAY_PORT ?? 4319);
-const workerUrl = (process.env.GAMEPILOT_WORKER_URL ?? "http://127.0.0.1:4318").replace(/\/$/, "");
-const workerToken = process.env.GAMEPILOT_WORKER_TOKEN ?? "";
-const adminPassword = process.env.GAMEPILOT_CONSOLE_PASSWORD ?? "";
-const cookieSecret = process.env.GAMEPILOT_COOKIE_SECRET ?? "";
-const secureCookie = process.env.GAMEPILOT_COOKIE_SECURE === "true";
+const host = process.env.LIXH_BROWSER_GATEWAY_HOST ?? "127.0.0.1";
+const port = Number(process.env.LIXH_BROWSER_GATEWAY_PORT ?? 4319);
+const workerUrl = (process.env.LIXH_BROWSER_WORKER_URL ?? "http://127.0.0.1:4318").replace(/\/$/, "");
+const workerToken = process.env.LIXH_BROWSER_WORKER_TOKEN ?? "";
+const adminPassword = process.env.LIXH_BROWSER_CONSOLE_PASSWORD ?? "";
+const cookieSecret = process.env.LIXH_BROWSER_COOKIE_SECRET ?? "";
+const secureCookie = process.env.LIXH_BROWSER_COOKIE_SECURE === "true";
 const cookieName = "gp_console";
 const sessionTtlMs = 8 * 60 * 60 * 1000;
 const loginAttemptTtlMs = 10 * 60 * 1000;
@@ -73,7 +73,7 @@ async function bodyJson(req) {
 }
 function userSession(req) { return readCookie(req); }
 function sessionIdFrom(path) {
-  const match = path.match(/^\/api\/gamepilot\/sessions\/([0-9a-f-]{36})(?:\/(events|actions|close|back|forward))?$/i);
+  const match = path.match(/^\/api\/lixh-browser\/sessions\/([0-9a-f-]{36})(?:\/(events|actions|close|back|forward))?$/i);
   return match ? { id: match[1], suffix: match[2] ?? "" } : null;
 }
 async function callWorker(path, method, body) {
@@ -141,7 +141,7 @@ function equalSecret(a, b) {
 }
 
 if (!adminPassword || !cookieSecret || !workerToken) {
-  process.stderr.write("Missing required env: GAMEPILOT_CONSOLE_PASSWORD, GAMEPILOT_COOKIE_SECRET, GAMEPILOT_WORKER_TOKEN\n");
+  process.stderr.write("Missing required env: LIXH_BROWSER_CONSOLE_PASSWORD, LIXH_BROWSER_COOKIE_SECRET, LIXH_BROWSER_WORKER_TOKEN\n");
   process.exit(1);
 }
 
@@ -150,7 +150,7 @@ cleanupInterval.unref();
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
-  if (req.method === "GET" && url.pathname === "/health") return json(res, 200, { ok: true, service: "gamepilot-console-gateway" });
+  if (req.method === "GET" && url.pathname === "/health") return json(res, 200, { ok: true, service: "lixh-browser-console-gateway" });
 
   if (req.method === "POST" && url.pathname === "/api/auth/login") {
     if (!sameOrigin(req)) return json(res, 403, { error: "origin check failed" });
@@ -176,9 +176,9 @@ const server = createServer(async (req, res) => {
     return json(res, 200, { authenticated: false }, { "set-cookie": cookieHeader("", 0) });
   }
   if (!user) return json(res, 401, { error: "authentication required" });
-  if (url.pathname.startsWith("/api/gamepilot/") && req.method !== "GET" && !sameOrigin(req)) return json(res, 403, { error: "origin check failed" });
+  if (url.pathname.startsWith("/api/lixh-browser/") && req.method !== "GET" && !sameOrigin(req)) return json(res, 403, { error: "origin check failed" });
 
-  if (req.method === "POST" && url.pathname === "/api/gamepilot/sessions") {
+  if (req.method === "POST" && url.pathname === "/api/lixh-browser/sessions") {
     try {
       const body = await bodyJson(req);
       if (body.profile !== "android" && body.profile !== "iphone") return json(res, 400, { error: "invalid profile" });
@@ -191,7 +191,7 @@ const server = createServer(async (req, res) => {
     } catch (error) { return json(res, 502, { error: error.message }); }
   }
 
-  if (req.method === "GET" && url.pathname === "/api/gamepilot/sessions") {
+  if (req.method === "GET" && url.pathname === "/api/lixh-browser/sessions") {
     try {
       const inventory = await callWorker("/v1/sessions", "GET");
       if (inventory.status !== 200 || !Array.isArray(inventory.data.sessions)) {
@@ -211,7 +211,7 @@ const server = createServer(async (req, res) => {
     } catch (error) { return json(res, 502, { error: error.message }); }
   }
 
-  const screenshotMatch = url.pathname.match(/^\/api\/gamepilot\/sessions\/([0-9a-f-]{36})\/screenshot$/i);
+  const screenshotMatch = url.pathname.match(/^\/api\/lixh-browser\/sessions\/([0-9a-f-]{36})\/screenshot$/i);
   if (req.method === "GET" && screenshotMatch) {
     const id = screenshotMatch[1];
     const ownership = ownedSessions.get(id);
@@ -230,8 +230,8 @@ const server = createServer(async (req, res) => {
     } catch (error) { return json(res, 502, { error: error.message }); }
   }
 
-  const tabsMatch = url.pathname.match(/^\/api\/gamepilot\/sessions\/([0-9a-f-]{36})\/tabs$/i);
-  const tabMatch = url.pathname.match(/^\/api\/gamepilot\/sessions\/([0-9a-f-]{36})\/tabs\/([0-9a-f-]{36})\/(activate|close)$/i);
+  const tabsMatch = url.pathname.match(/^\/api\/lixh-browser\/sessions\/([0-9a-f-]{36})\/tabs$/i);
+  const tabMatch = url.pathname.match(/^\/api\/lixh-browser\/sessions\/([0-9a-f-]{36})\/tabs\/([0-9a-f-]{36})\/(activate|close)$/i);
   if (tabsMatch || tabMatch) {
     const id = (tabsMatch ?? tabMatch)[1];
     const ownership = ownedSessions.get(id);
@@ -275,6 +275,6 @@ const server = createServer(async (req, res) => {
   return json(res, 404, { error: "not found" });
 });
 
-server.listen(port, host, () => process.stdout.write(`GamePilot gateway listening on http://${host}:${port}\n`));
+server.listen(port, host, () => process.stdout.write(`Lixh Browser gateway listening on http://${host}:${port}\n`));
 process.once("SIGTERM", () => { clearInterval(cleanupInterval); server.close(); });
 process.once("SIGINT", () => { clearInterval(cleanupInterval); server.close(); });
