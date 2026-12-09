@@ -1,5 +1,5 @@
 {
-  "name": "@lixh-browser/mcp-server",
+  "name": "lixh-browser-mcp-server",
   "private": true,
   "version": "0.1.0",
   "type": "module",
