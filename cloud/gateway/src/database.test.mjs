@@ -17,7 +17,7 @@ test("database migrations create durable identity and resource-bound token table
   await database.migrate();
   await database.migrate();
   const migrationCount = await database.pool.query("SELECT count(*)::int AS count FROM schema_migrations");
-  assert.equal(migrationCount.rows[0].count, 2, "migrations must be idempotent");
+  assert.equal(migrationCount.rows[0].count, 3, "migrations must be idempotent");
   const result = await database.pool.query(`
     SELECT table_name
     FROM information_schema.tables
