@@ -2,9 +2,9 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { SessionManager, type DeviceProfile } from "./session-manager.js";
 
 const manager = new SessionManager();
-const token = process.env.GAMEPILOT_WORKER_TOKEN;
+const token = process.env.LIXH_BROWSER_WORKER_TOKEN;
 const port = Number(process.env.PORT ?? 4318);
-const host = process.env.GAMEPILOT_WORKER_HOST ?? "127.0.0.1";
+const host = process.env.LIXH_BROWSER_WORKER_HOST ?? "127.0.0.1";
 const maxBodyBytes = 8 * 1024;
 
 function send(res: ServerResponse, status: number, body: unknown): void {
@@ -57,7 +57,7 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://worker.local");
   if (req.method === "GET" && url.pathname === "/health") {
-    send(res, 200, { ok: true, service: "gamepilot-playwright-worker", node: process.version });
+    send(res, 200, { ok: true, service: "lixh-browser-playwright-worker", node: process.version });
     return;
   }
   if (!authorized(req)) {
@@ -177,7 +177,7 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(port, host, () => {
-  process.stdout.write(`GamePilot Playwright worker listening on ${host}:${port}\\n`);
+  process.stdout.write(`Lixh Browser Playwright worker listening on ${host}:${port}\\n`);
 });
 
 async function closeHttpServer(): Promise<void> {
@@ -197,7 +197,7 @@ function handleShutdown(signal: "SIGINT" | "SIGTERM"): void {
   void shutdown().then(
     () => process.exit(0),
     error => {
-      process.stderr.write(`GamePilot Worker shutdown failed after ${signal}: ${error instanceof Error ? error.message : "unknown error"}\n`);
+      process.stderr.write(`Lixh Browser Worker shutdown failed after ${signal}: ${error instanceof Error ? error.message : "unknown error"}\n`);
       process.exit(1);
     }
   );
