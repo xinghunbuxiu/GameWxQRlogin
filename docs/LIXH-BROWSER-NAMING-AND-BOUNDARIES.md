@@ -11,9 +11,9 @@ Status: Accepted naming baseline; canonical Lixh Browser migration is in place.
 | PC management UI | Lixh Browser Console |
 | Server-side browser execution | Lixh Browser Worker |
 | Same-origin backend | Lixh Browser Gateway |
-| Future protocol adapter | Lixh Browser MCP Server |
-| Future MCP package/module | `lixh-browser-mcp-server` |
-| Future MCP service identifier | `lixh-browser-mcp` |
+| Protocol adapter | Lixh Browser MCP Server |
+| MCP package/module | `lixh-browser-mcp-server` (`cloud/mcp`) |
+| MCP service identifier | `lixh-browser-mcp` |
 
 Product identity, deployable module names, service identifiers, environment variables and historical Git references are separate namespaces. A historical branch name is not a product identifier and is not renamed as part of a source migration.
 
@@ -21,7 +21,8 @@ Product identity, deployable module names, service identifiers, environment vari
 
 - Worker environment variables use the `LIXH_BROWSER_WORKER_*` prefix, with shared deployment settings under `LIXH_BROWSER_*`.
 - Gateway environment variables use the `LIXH_BROWSER_GATEWAY_*` prefix and shared `LIXH_BROWSER_*` settings.
-- Worker and Gateway health responses expose stable service identifiers: `lixh-browser-worker` and `lixh-browser-gateway`.
+- Worker, Gateway and MCP health responses expose stable service identifiers: `lixh-browser-worker`, `lixh-browser-gateway` and `lixh-browser-mcp`.
+- MCP Streamable HTTP endpoint is `/mcp`; the Compose service listens on port `4320` and is published on host loopback only for reverse-proxy access.
 - Console APIs are rooted at `/api/lixh-browser`.
 - The browser session cookie is named `lixh_browser_console`.
 - Container artifact storage is rooted at `/var/lib/lixh-browser`.
@@ -39,9 +40,9 @@ The current Playwright feature branch remains `feature/gamepilot-playwright-clou
 
 ## Authentication and MCP boundary
 
-The Gateway now persists user identities, salted scrypt password hashes, opaque login-session hashes, admin/user roles and browser-session ownership in PostgreSQL. The initial administrator is created once from bootstrap environment configuration. Administrators can create users, list accounts and disable or reactivate accounts. Cross-user session isolation is integration-tested. This is not yet an OAuth 2.1 authorization server: MFA, password reset, consent, token issuance, delegated scopes and MCP authorization remain unimplemented.
+The Gateway persists user identities, salted scrypt password hashes, opaque login-session hashes, admin/user roles and browser-session ownership in PostgreSQL. It also implements administrator-managed OAuth Clients, user Consent, Authorization Code + PKCE S256, opaque Access/Refresh Tokens, refresh rotation/replay detection, revocation, discovery metadata and route-level Bearer scope enforcement. MFA, password reset, full user-management UI and durable login throttling remain outstanding.
 
-The future MCP Server must be an independently installable/publishable protocol adapter. It must delegate business operations to the Gateway rather than duplicate Worker/session logic. OAuth 2.0 authorization, caller identity propagation, per-user/session ownership and least-privilege scopes must be implemented and tested before claiming multi-user MCP support.
+The independent MCP Server is implemented under `cloud/mcp` with the official MCP TypeScript SDK v2, stateless Streamable HTTP, 13 browser tools and a separate Compose service. It validates each token against the Gateway before MCP handling and forwards the original token for each operation. It does not own identity, token persistence, browser runtime or Worker credentials. External-client interoperability and full protocol conformance are still required before production-ready status.
 
 ## Migration acceptance checks
 
