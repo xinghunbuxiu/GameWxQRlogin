@@ -62,6 +62,16 @@ const server = createServer(async (req, res) => {
     }
   }
   try {
+    await gateway.validateToken(token);
+  } catch (error) {
+    if (error.status === 401) {
+      return sendJson(res, 401, { error: "invalid_token" }, {
+        "www-authenticate": `Bearer error="invalid_token", resource_metadata="${config.metadataUrl}"`
+      });
+    }
+    return sendJson(res, 503, { error: "authorization service unavailable" });
+  }
+  try {
     await nodeHandler(req, res);
   } catch (error) {
     if (!res.headersSent) sendJson(res, 400, { error: error instanceof Error ? error.message : "invalid MCP request" });
