@@ -31,19 +31,19 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate Compose configuration
         env:
-          GAMEPILOT_WORKER_TOKEN: ci-worker-token-not-for-production
-          GAMEPILOT_CONSOLE_PASSWORD: ci-console-password-not-for-production
-          GAMEPILOT_COOKIE_SECRET: ci-cookie-secret-not-for-production
+          LIXH_BROWSER_WORKER_TOKEN: ci-worker-token-not-for-production
+          LIXH_BROWSER_CONSOLE_PASSWORD: ci-console-password-not-for-production
+          LIXH_BROWSER_COOKIE_SECRET: ci-cookie-secret-not-for-production
         run: docker compose -f cloud/deploy/compose.yaml config --quiet
       - name: Build and parse egress proxy configuration
         run: |
-          docker build -t gamepilot-egress-check cloud/egress
-          docker run --rm --entrypoint squid gamepilot-egress-check -k parse -f /etc/squid/squid.conf
+          docker build -t lixh-browser-egress-check cloud/egress
+          docker run --rm --entrypoint squid lixh-browser-egress-check -k parse -f /etc/squid/squid.conf
       - name: Smoke-test public HTTPS and deny private destinations
         run: |
           set -euo pipefail
-          docker run -d --name gamepilot-egress-smoke -p 127.0.0.1:3128:3128 gamepilot-egress-check
-          cleanup() { docker rm -f gamepilot-egress-smoke >/dev/null 2>&1 || true; }
+          docker run -d --name lixh-browser-egress-smoke -p 127.0.0.1:3128:3128 lixh-browser-egress-check
+          cleanup() { docker rm -f lixh-browser-egress-smoke >/dev/null 2>&1 || true; }
           trap cleanup EXIT
           ready=false
           for attempt in $(seq 1 30); do
@@ -72,9 +72,9 @@ jobs:
   deployment-runtime-smoke:
     runs-on: ubuntu-24.04
     env:
-      GAMEPILOT_WORKER_TOKEN: ci-worker-token-not-for-production
-      GAMEPILOT_CONSOLE_PASSWORD: ci-console-password-not-for-production
-      GAMEPILOT_COOKIE_SECRET: ci-cookie-secret-not-for-production
+      LIXH_BROWSER_WORKER_TOKEN: ci-worker-token-not-for-production
+      LIXH_BROWSER_CONSOLE_PASSWORD: ci-console-password-not-for-production
+      LIXH_BROWSER_COOKIE_SECRET: ci-cookie-secret-not-for-production
     steps:
       - uses: actions/checkout@v4
       - name: Build and start isolated Docker stack
@@ -82,7 +82,7 @@ jobs:
       - name: Verify direct egress is blocked and both browser engines use the proxy
         run: |
           docker compose -f cloud/deploy/compose.yaml exec -T worker node --input-type=module <<'NODE'
-          const token = process.env.GAMEPILOT_WORKER_TOKEN;
+          const token = process.env.LIXH_BROWSER_WORKER_TOKEN;
           let workerReady = false;
           let lastHealthError = "health endpoint did not return HTTP 200";
           for (let attempt = 0; attempt < 30; attempt++) {
