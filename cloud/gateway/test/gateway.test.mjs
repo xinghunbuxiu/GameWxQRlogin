@@ -144,8 +144,17 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   const authorizationPage = await fetch(base + "/oauth/authorize?" + oauthParams, { headers: { cookie } });
   assert.equal(authorizationPage.status, 200);
   assert.match(authorizationPage.headers.get("content-security-policy"), /default-src 'none'/);
-  assert.match(await authorizationPage.text(), /Approve/);
-  const consentBody = new URLSearchParams({ ...Object.fromEntries(oauthParams), decision: "approve" });
+  const authorizationHtml = await authorizationPage.text();
+  assert.match(authorizationHtml, /Approve/);
+  const pendingRequestId = authorizationHtml.match(/name="request_id" value="([^"]+)"/)?.[1];
+  assert.ok(pendingRequestId, "authorization form must carry an opaque pending request id");
+  const tamperedConsent = await fetch(base + "/oauth/authorize/consent", {
+    method: "POST",
+    headers: { cookie, origin, "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ request_id: "tampered-request", decision: "approve" })
+  });
+  assert.equal(tamperedConsent.status, 400);
+  const consentBody = new URLSearchParams({ request_id: pendingRequestId, decision: "approve" });
   let consent;
   try {
     consent = await fetch(base + "/oauth/authorize/consent", {
@@ -163,6 +172,12 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   assert.equal(callback.searchParams.get("state"), "integration-state-value-123456");
   const authorizationCode = callback.searchParams.get("code");
   assert.ok(authorizationCode, "approved consent must issue a one-time authorization code");
+  const consentReplay = await fetch(base + "/oauth/authorize/consent", {
+    method: "POST",
+    headers: { cookie, origin, "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ request_id: pendingRequestId, decision: "approve" })
+  });
+  assert.equal(consentReplay.status, 400, "a pending authorization request must be consumed exactly once");
   const tokenEndpoint = base + "/oauth/token";
   const exchange = async form => fetch(tokenEndpoint, {
     method: "POST",
