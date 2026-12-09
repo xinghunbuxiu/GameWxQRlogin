@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { createDatabase } from "./database.mjs";
 import { createAuthStore, authSessionLifetimeSeconds } from "./auth-store.mjs";
+import { createOAuthClientStore } from "./oauth-client-store.mjs";
 
 const host = process.env.LIXH_BROWSER_GATEWAY_HOST ?? "127.0.0.1";
 const port = Number(process.env.LIXH_BROWSER_GATEWAY_PORT ?? 4319);
@@ -17,6 +18,7 @@ const maxBodyBytes = 8 * 1024;
 const screenshotLastCapture = new Map();
 const loginAttempts = new Map();
 const authStore = createAuthStore(database.pool);
+const oauthClientStore = createOAuthClientStore(database.pool);
 
 function json(res, status, body, headers = {}) {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", ...headers });
@@ -178,6 +180,31 @@ const server = createServer(async (req, res) => {
       } catch (error) {
         const status = error.message.startsWith("Invalid user status") || error.message.includes("last active administrator") || error.message.includes("disable their own account") ? 400 : 503;
         return json(res, status, { error: status === 503 ? "identity service unavailable" : error.message });
+      }
+    }
+    if (req.method === "GET" && url.pathname === "/api/admin/oauth-clients") {
+      try {
+        return json(res, 200, { clients: await oauthClientStore.list() });
+      } catch { return json(res, 503, { error: "OAuth client registry unavailable" }); }
+    }
+    if (req.method === "POST" && url.pathname === "/api/admin/oauth-clients") {
+      try {
+        const body = await bodyJson(req);
+        const created = await oauthClientStore.create(body, user.id);
+        return json(res, 201, created);
+      } catch (error) {
+        const validation = /^(Client name|Client type|Provide |Redirect URI|At least one scope|Unsupported OAuth scope|Resource audience)/.test(error.message);
+        return json(res, validation ? 400 : 503, { error: validation ? error.message : "OAuth client registry unavailable" });
+      }
+    }
+    const oauthClientStatusMatch = url.pathname.match(/^\/api\/admin\/oauth-clients\/(lixh_[A-Za-z0-9_-]+)\/status$/);
+    if (req.method === "PATCH" && oauthClientStatusMatch) {
+      try {
+        const updated = await oauthClientStore.setStatus(oauthClientStatusMatch[1], String((await bodyJson(req)).status ?? ""), user.id);
+        return updated ? json(res, 200, { client: updated }) : json(res, 404, { error: "OAuth client not found" });
+      } catch (error) {
+        return json(res, error.message === "Invalid OAuth client status" ? 400 : 503,
+          { error: error.message === "Invalid OAuth client status" ? error.message : "OAuth client registry unavailable" });
       }
     }
     return json(res, 404, { error: "not found" });
