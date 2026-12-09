@@ -148,7 +148,40 @@ const server = createServer(async (req, res) => {
     return json(res, 200, { authenticated: false }, { "set-cookie": cookieHeader("", 0) });
   }
   if (!user) return json(res, 401, { error: "authentication required" });
-  if (url.pathname.startsWith("/api/lixh-browser/") && req.method !== "GET" && !sameOrigin(req)) return json(res, 403, { error: "origin check failed" });
+  if ((url.pathname.startsWith("/api/lixh-browser/") || url.pathname.startsWith("/api/admin/")) && req.method !== "GET" && !sameOrigin(req)) return json(res, 403, { error: "origin check failed" });
+
+  if (url.pathname.startsWith("/api/admin/")) {
+    if (user.role !== "admin") return json(res, 403, { error: "administrator permission required" });
+    if (req.method === "GET" && url.pathname === "/api/admin/users") {
+      try {
+        const users = await authStore.listUsers();
+        return json(res, 200, { users });
+      } catch { return json(res, 503, { error: "identity service unavailable" }); }
+    }
+    if (req.method === "POST" && url.pathname === "/api/admin/users") {
+      try {
+        const body = await bodyJson(req);
+        const created = await authStore.createUser(String(body.username ?? ""), body.password, user.id);
+        return json(res, 201, { user: created });
+      } catch (error) {
+        const status = error.message === "username already exists" ? 409
+          : error.message.startsWith("Username must") || error.message.startsWith("Password must") ? 400 : 503;
+        return json(res, status, { error: status === 503 ? "identity service unavailable" : error.message });
+      }
+    }
+    const userStatusMatch = url.pathname.match(/^\/api\/admin\/users\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/status$/i);
+    if (req.method === "PATCH" && userStatusMatch) {
+      try {
+        const body = await bodyJson(req);
+        const updated = await authStore.setUserStatus(userStatusMatch[1], String(body.status ?? ""), user.id);
+        return updated ? json(res, 200, { user: updated }) : json(res, 404, { error: "user not found" });
+      } catch (error) {
+        const status = error.message.startsWith("Invalid user status") || error.message.includes("last active administrator") || error.message.includes("disable their own account") ? 400 : 503;
+        return json(res, status, { error: status === 503 ? "identity service unavailable" : error.message });
+      }
+    }
+    return json(res, 404, { error: "not found" });
+  }
 
   if (req.method === "POST" && url.pathname === "/api/lixh-browser/sessions") {
     try {
