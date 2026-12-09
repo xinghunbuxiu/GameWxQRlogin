@@ -1,7 +1,7 @@
 FROM node:22-bookworm-slim
 ENV NODE_ENV=production \
-    GAMEPILOT_GATEWAY_HOST=0.0.0.0 \
-    GAMEPILOT_GATEWAY_PORT=4319
+    LIXH_BROWSER_GATEWAY_HOST=0.0.0.0 \
+    LIXH_BROWSER_GATEWAY_PORT=4319
 WORKDIR /app
 COPY --chown=node:node src ./src
 USER node
