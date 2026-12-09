@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { createDatabase } from "./database.mjs";
 import { createAuthStore, authSessionLifetimeSeconds } from "./auth-store.mjs";
 import { createOAuthClientStore } from "./oauth-client-store.mjs";
+import { createOAuthAuthorizationStore } from "./oauth-authorization-store.mjs";
 
 const host = process.env.LIXH_BROWSER_GATEWAY_HOST ?? "127.0.0.1";
 const port = Number(process.env.LIXH_BROWSER_GATEWAY_PORT ?? 4319);
@@ -19,6 +20,7 @@ const screenshotLastCapture = new Map();
 const loginAttempts = new Map();
 const authStore = createAuthStore(database.pool);
 const oauthClientStore = createOAuthClientStore(database.pool);
+const oauthAuthorizationStore = createOAuthAuthorizationStore(database.pool);
 
 function json(res, status, body, headers = {}) {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", ...headers });
@@ -43,6 +45,46 @@ function sameOrigin(req) {
     const expectedProtocol = secureCookie ? "https:" : "http:";
     return parsed.protocol === expectedProtocol && parsed.host === req.headers.host;
   } catch { return false; }
+}
+async function bodyForm(req) {
+  let size = 0; const chunks = [];
+  for await (const chunk of req) {
+    const value = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += value.length;
+    if (size > maxBodyBytes) throw new Error("request body too large");
+    chunks.push(value);
+  }
+  return Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString("utf8")));
+}
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, character => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[character]);
+}
+function authorizationPage(res, client, request) {
+  const fields = {
+    client_id: request.clientId,
+    redirect_uri: request.redirectUri,
+    response_type: "code",
+    scope: request.scopes.join(" "),
+    state: request.state,
+    code_challenge: request.codeChallenge,
+    code_challenge_method: "S256",
+    resource: request.resource,
+    ...(request.nonce ? { nonce: request.nonce } : {})
+  };
+  const hidden = Object.entries(fields).map(([name, value]) =>
+    `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`).join("");
+  const scopes = request.scopes.map(scope => `<li>${escapeHtml(scope)}</li>`).join("");
+  const body = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorize ${escapeHtml(client.client_name)}</title><h1>Authorize application</h1><p><strong>${escapeHtml(client.client_name)}</strong> requests access to Lixh Browser.</p><p>Resource: ${escapeHtml(request.resource)}</p><p>Requested permissions:</p><ul>${scopes}</ul><form method="post" action="/oauth/authorize/consent">${hidden}<button type="submit" name="decision" value="approve">Approve</button> <button type="submit" name="decision" value="deny">Deny</button></form></html>`;
+  res.writeHead(200, {
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-store",
+    "content-security-policy": "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer"
+  });
+  res.end(body);
 }
 async function bodyJson(req) {
   let size = 0; const chunks = [];
@@ -150,7 +192,66 @@ const server = createServer(async (req, res) => {
     return json(res, 200, { authenticated: false }, { "set-cookie": cookieHeader("", 0) });
   }
   if (!user) return json(res, 401, { error: "authentication required" });
-  if ((url.pathname.startsWith("/api/lixh-browser/") || url.pathname.startsWith("/api/admin/")) && req.method !== "GET" && !sameOrigin(req)) return json(res, 403, { error: "origin check failed" });
+  if (req.method === "GET" && url.pathname === "/oauth/authorize") {
+    try {
+      const clientId = url.searchParams.get("client_id") ?? "";
+      const client = await oauthAuthorizationStore.getActiveClient(clientId);
+      const request = oauthAuthorizationStore.validateRequest({
+        responseType: url.searchParams.get("response_type"),
+        redirectUri: url.searchParams.get("redirect_uri"),
+        state: url.searchParams.get("state"),
+        scope: url.searchParams.get("scope"),
+        codeChallenge: url.searchParams.get("code_challenge"),
+        codeChallengeMethod: url.searchParams.get("code_challenge_method"),
+        resource: url.searchParams.get("resource"),
+        nonce: url.searchParams.get("nonce") ?? undefined
+      }, client);
+      authorizationPage(res, client, { ...request, clientId });
+      return;
+    } catch (error) {
+      const errors = ["invalid_client", "unsupported_response_type", "invalid_redirect_uri", "invalid_state", "invalid_code_challenge", "invalid_scope", "invalid_target", "invalid_request"];
+      return json(res, 400, { error: errors.includes(error.message) ? error.message : "authorization_request_failed" });
+    }
+  }
+  if (req.method === "POST" && url.pathname === "/oauth/authorize/consent") {
+    if (!sameOrigin(req)) return json(res, 403, { error: "origin check failed" });
+    try {
+      const form = await bodyForm(req);
+      const client = await oauthAuthorizationStore.getActiveClient(form.client_id ?? "");
+      const request = oauthAuthorizationStore.validateRequest({
+        responseType: form.response_type,
+        redirectUri: form.redirect_uri,
+        state: form.state,
+        scope: form.scope,
+        codeChallenge: form.code_challenge,
+        codeChallengeMethod: form.code_challenge_method,
+        resource: form.resource,
+        nonce: form.nonce || undefined
+      }, client);
+      const callback = new URL(request.redirectUri);
+      callback.searchParams.set("state", request.state);
+      if (form.decision === "deny") {
+        callback.searchParams.set("error", "access_denied");
+      } else if (form.decision === "approve") {
+        await oauthAuthorizationStore.grantConsent({
+          userId: user.id, clientId: client.id, scopes: request.scopes, actorUserId: user.id
+        });
+        const authorization = await oauthAuthorizationStore.issueAuthorizationCode({
+          clientId: client.id, userId: user.id, redirectUri: request.redirectUri,
+          scopes: request.scopes, resource: request.resource,
+          codeChallenge: request.codeChallenge, nonce: request.nonce
+        });
+        callback.searchParams.set("code", authorization.code);
+      } else {
+        return json(res, 400, { error: "invalid_consent_decision" });
+      }
+      res.writeHead(302, { location: callback.href, "cache-control": "no-store", "referrer-policy": "no-referrer" });
+      return res.end();
+    } catch (error) {
+      return json(res, 400, { error: error.message.startsWith("invalid_") ? error.message : "consent_request_failed" });
+    }
+  }
+  if ((url.pathname.startsWith("/api/lixh-browser/") || url.pathname.startsWith("/api/admin/") || url.pathname.startsWith("/oauth/")) && req.method !== "GET" && !sameOrigin(req)) return json(res, 403, { error: "origin check failed" });
 
   if (url.pathname.startsWith("/api/admin/")) {
     if (user.role !== "admin") return json(res, 403, { error: "administrator permission required" });
