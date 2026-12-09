@@ -56,7 +56,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   const launchGateway = () => {
     const child = spawn(process.execPath, ["src/index.mjs"], {
       cwd: new URL("..", import.meta.url),
-      env: { ...process.env, LIXH_BROWSER_GATEWAY_PORT: String(gatewayPort), LIXH_BROWSER_WORKER_URL: `http://127.0.0.1:${workerPort}`, LIXH_BROWSER_WORKER_TOKEN: "worker-secret", LIXH_BROWSER_BOOTSTRAP_USERNAME: "admin", LIXH_BROWSER_BOOTSTRAP_PASSWORD: "admin-password-strong" },
+      env: { ...process.env, LIXH_BROWSER_GATEWAY_PORT: String(gatewayPort), LIXH_BROWSER_WORKER_URL: `http://127.0.0.1:${workerPort}`, LIXH_BROWSER_WORKER_TOKEN: "worker-secret", LIXH_BROWSER_BOOTSTRAP_USERNAME: "admin", LIXH_BROWSER_BOOTSTRAP_PASSWORD: "admin-password-strong", LIXH_BROWSER_RESOURCE_AUDIENCE: "https://resource.example/mcp" },
       stdio: ["ignore", "pipe", "pipe"]
     });
     child.diagnosticOutput = "";
@@ -222,6 +222,10 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   assert.equal(initialTokens.token_type, "Bearer");
   assert.equal(initialTokens.expires_in, 900);
   assert.equal(initialTokens.resource, "https://resource.example/mcp");
+  const oauthHeaders = { authorization: "Bearer " + initialTokens.access_token };
+  const oauthSessionList = await fetch(base + "/api/lixh-browser/sessions", { headers: oauthHeaders });
+  assert.equal(oauthSessionList.status, 200, "a valid audience-bound token with read scope must authorize Gateway APIs");
+  assert.deepEqual((await oauthSessionList.json()).sessions, []);
   const codeReplay = await exchange({
     grant_type: "authorization_code", client_id: oauthClient.id, code: authorizationCode,
     redirect_uri: "https://client.example/callback", code_verifier: codeVerifier,
@@ -254,9 +258,18 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   });
   assert.equal(revokedFamily.status, 400);
   assert.equal((await revokedFamily.json()).error, "invalid_grant");
+  const revokedBearer = await fetch(base + "/api/lixh-browser/sessions", { headers: oauthHeaders });
+  assert.equal(revokedBearer.status, 401, "revoked Access Tokens must no longer authorize Gateway browser APIs");
   const created = await fetch(base + "/api/lixh-browser/sessions", { method: "POST", headers, body: JSON.stringify({ profile: "android" }) });
   assert.equal(created.status, 201);
   assert.equal((await created.json()).session.profile, "android");
+  const oauthOwnedSessions = await fetch(base + "/api/lixh-browser/sessions", { headers: oauthHeaders });
+  assert.equal((await oauthOwnedSessions.json()).sessions.length, 1, "OAuth subject must resolve to the same durable user ownership");
+  const missingControlScope = await fetch(base + "/api/lixh-browser/sessions/123e4567-e89b-42d3-a456-426614174000/actions", {
+    method: "POST", headers: oauthHeaders, body: JSON.stringify({ action: "click", selector: "#button" })
+  });
+  assert.equal(missingControlScope.status, 403);
+  assert.equal((await missingControlScope.json()).error, "insufficient_scope");
 
   const createdUser = await fetch(base + "/api/admin/users", {
     method: "POST", headers,
