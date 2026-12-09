@@ -248,6 +248,7 @@ const server = createServer(async (req, res) => {
       res.writeHead(302, { location: callback.href, "cache-control": "no-store", "referrer-policy": "no-referrer" });
       return res.end();
     } catch (error) {
+      process.stderr.write(`OAuth consent request failed: ${error instanceof Error ? error.message : "unknown error"}\\n`);
       return json(res, 400, { error: error.message.startsWith("invalid_") ? error.message : "consent_request_failed" });
     }
   }
