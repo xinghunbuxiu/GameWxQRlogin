@@ -57,7 +57,7 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://worker.local");
   if (req.method === "GET" && url.pathname === "/health") {
-    send(res, 200, { ok: true, service: "lixh-browser-playwright-worker", node: process.version });
+    send(res, 200, { ok: true, service: "lixh-browser-worker", node: process.version });
     return;
   }
   if (!authorized(req)) {
