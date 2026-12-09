@@ -14,7 +14,7 @@ async function freePort() {
 }
 async function waitFor(url, child) {
   for (let i = 0; i < 80; i++) {
-    if (child.exitCode !== null) throw new Error("gateway exited before health check");
+    if (child.exitCode !== null) throw new Error("gateway exited before health check: " + child.diagnosticOutput);
     try { const r = await fetch(url); if (r.ok) return; } catch {}
     await new Promise(resolve => setTimeout(resolve, 100));
   }
@@ -52,11 +52,17 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   });
   worker.listen(workerPort, "127.0.0.1");
   await once(worker, "listening");
-  const launchGateway = () => spawn(process.execPath, ["src/index.mjs"], {
-    cwd: new URL("..", import.meta.url),
-    env: { ...process.env, LIXH_BROWSER_GATEWAY_PORT: String(gatewayPort), LIXH_BROWSER_WORKER_URL: `http://127.0.0.1:${workerPort}`, LIXH_BROWSER_WORKER_TOKEN: "worker-secret", LIXH_BROWSER_BOOTSTRAP_USERNAME: "admin", LIXH_BROWSER_BOOTSTRAP_PASSWORD: "admin-password-strong" },
-    stdio: "ignore"
-  });
+  const launchGateway = () => {
+    const child = spawn(process.execPath, ["src/index.mjs"], {
+      cwd: new URL("..", import.meta.url),
+      env: { ...process.env, LIXH_BROWSER_GATEWAY_PORT: String(gatewayPort), LIXH_BROWSER_WORKER_URL: `http://127.0.0.1:${workerPort}`, LIXH_BROWSER_WORKER_TOKEN: "worker-secret", LIXH_BROWSER_BOOTSTRAP_USERNAME: "admin", LIXH_BROWSER_BOOTSTRAP_PASSWORD: "admin-password-strong" },
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    child.diagnosticOutput = "";
+    child.stdout.on("data", chunk => { child.diagnosticOutput += chunk.toString(); });
+    child.stderr.on("data", chunk => { child.diagnosticOutput += chunk.toString(); });
+    return child;
+  };
   let gateway = launchGateway();
   t.after(async () => {
     if (gateway.exitCode === null) {
