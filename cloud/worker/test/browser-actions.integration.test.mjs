@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { after, test } from "node:test";
 import { tmpdir } from "node:os";
@@ -267,6 +267,13 @@ test("failed session setup closes its context and removes partial artifacts", { 
 
 
 test("a crashed Chromium tab is removed and another tab remains usable", { timeout: 120_000 }, async () => {
+  // Linux may spend longer writing a renderer core dump than the crash
+  // notification timeout. Exclude memory mappings for this test process;
+  // Chromium inherits the setting, while production browser settings remain
+  // unchanged.
+  if (process.platform === "linux") {
+    await writeFile("/proc/self/coredump_filter", "0\\n");
+  }
   const validator = async input => ({ ok: true, url: new URL(input) });
   let capturedContext;
   const contextFactory = async (browser, profile) => {
