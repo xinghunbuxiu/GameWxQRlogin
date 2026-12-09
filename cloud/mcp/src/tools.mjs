@@ -40,59 +40,59 @@ export function registerBrowserTools(server, gateway, token) {
     "List browser sessions owned by the authenticated OAuth user.",
     {}, () => call("/api/lixh-browser/sessions"));
 
-  register(server, gateway, token, "lixh_browser_create_session",
+  register(server, "lixh_browser_create_session",
     "Create an isolated Android (Chromium) or iPhone (WebKit) browser session for the authenticated user.",
     { profile: z.enum(["android", "iphone"]) },
     ({ profile }) => call("/api/lixh-browser/sessions", "POST", { profile }));
 
-  register(server, gateway, token, "lixh_browser_navigate",
+  register(server, "lixh_browser_navigate",
     "Navigate the active tab in one of your browser sessions to an HTTP or HTTPS URL.",
     { session_id: sessionId, url: z.string().url().max(2048) },
     ({ session_id, url }) => call(sessionPath(session_id), "POST", { url }));
 
   for (const direction of ["back", "forward"]) {
-    register(server, gateway, token, `lixh_browser_${direction}`,
+    register(server, `lixh_browser_${direction}`,
       `Navigate the active tab ${direction} in browser history.`,
       { session_id: sessionId },
       ({ session_id }) => call(`${sessionPath(session_id)}/${direction}`, "POST"));
   }
 
-  register(server, gateway, token, "lixh_browser_list_tabs",
+  register(server, "lixh_browser_list_tabs",
     "List tabs in one of your browser sessions.",
     { session_id: sessionId },
     ({ session_id }) => call(`${sessionPath(session_id)}/tabs`));
 
-  register(server, gateway, token, "lixh_browser_create_tab",
+  register(server, "lixh_browser_create_tab",
     "Create a new blank tab and make it active.",
     { session_id: sessionId },
     ({ session_id }) => call(`${sessionPath(session_id)}/tabs`, "POST"));
 
-  register(server, gateway, token, "lixh_browser_activate_tab",
+  register(server, "lixh_browser_activate_tab",
     "Activate one of your existing tabs.",
     { session_id: sessionId, tab_id: tabId },
     ({ session_id, tab_id }) => call(`${sessionPath(session_id)}/tabs/${tab_id}/activate`, "POST"));
 
-  register(server, gateway, token, "lixh_browser_close_tab",
+  register(server, "lixh_browser_close_tab",
     "Close one of your tabs. The last remaining tab cannot be closed.",
     { session_id: sessionId, tab_id: tabId },
     ({ session_id, tab_id }) => call(`${sessionPath(session_id)}/tabs/${tab_id}/close`, "POST"));
 
-  register(server, gateway, token, "lixh_browser_perform_action",
+  register(server, "lixh_browser_perform_action",
     "Perform a validated browser interaction in the active tab. Supported actions: click, fill, type, scroll, wait, select, press, click_at, drag and wheel.",
     { session_id: sessionId, action: actionSchema },
     ({ session_id, action }) => call(`${sessionPath(session_id)}/actions`, "POST", action));
 
-  register(server, gateway, token, "lixh_browser_list_events",
+  register(server, "lixh_browser_list_events",
     "Read the bounded event timeline for one of your browser sessions.",
     { session_id: sessionId },
     ({ session_id }) => call(`${sessionPath(session_id)}/events`));
 
-  register(server, gateway, token, "lixh_browser_screenshot",
+  register(server, "lixh_browser_screenshot",
     "Capture the current viewport of your active browser tab.",
     { session_id: sessionId },
     ({ session_id }) => call(`${sessionPath(session_id)}/screenshot`));
 
-  register(server, gateway, token, "lixh_browser_close_session",
+  register(server, "lixh_browser_close_session",
     "Close one of your browser sessions and release its runtime resources.",
     { session_id: sessionId },
     ({ session_id }) => call(`${sessionPath(session_id)}/close`, "POST"));
