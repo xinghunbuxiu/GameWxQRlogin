@@ -1,4 +1,4 @@
-# GamePilot Cloud Console
+# Lixh Browser Cloud Console
 
 React + Vite PC web console.
 
