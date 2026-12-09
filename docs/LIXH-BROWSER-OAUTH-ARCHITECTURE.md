@@ -1,43 +1,55 @@
 # Lixh Browser Identity and OAuth Architecture
 
-Date: 2026-12-09  
-Status: Architecture decision; durable identity, administrator Client registry, authorization/Consent, PKCE token exchange, refresh rotation and revocation are implemented and CI-tested. OAuth discovery and Resource Server integration remain incomplete.
+Date: 2026-12-09
+
+Status: PostgreSQL identity, administrator-managed OAuth Clients, user-bound Consent, Authorization Code + PKCE S256, token exchange, refresh rotation and revocation are implemented and CI-tested. OAuth discovery and Resource Server/MCP integration remain incomplete.
 
 ## 1. Decision
 
 Use PostgreSQL as the durable identity and authorization store. The Gateway is the OAuth 2.1 Authorization Server and the authority for browser-session ownership. The future `lixh-browser-mcp-server` is an independently deployable OAuth-protected Resource Server / MCP protocol adapter. It delegates every browser operation to the Gateway and does not own browser business logic.
 
-The Console password login remains a first-party Gateway session mechanism only. It is not an OAuth grant and must not be accepted by MCP endpoints.
+The Console password login is a first-party Gateway session mechanism only. It is not an OAuth grant and must not be accepted by MCP endpoints.
 
 ## 2. Trust boundaries
 
-- **Console**: browser-based first-party UI. Uses a Gateway-managed, HttpOnly, Secure, SameSite cookie. It never receives Worker credentials or OAuth signing/pepper secrets.
-- **Gateway**: authenticates users, manages consent, issues and revokes OAuth tokens, enforces scopes and user ownership, and is the only component that can call the Worker.
+- **Console**: browser-based first-party UI. Uses a Gateway-managed HttpOnly, SameSite=Strict cookie; Secure is enabled for HTTPS deployments. It never receives Worker credentials or OAuth client secrets after the one-time registration response.
+- **Gateway**: authenticates users, manages OAuth Client registrations and Consent, issues and revokes OAuth tokens, validates delegated identity/scope/audience, enforces user ownership, and is the only component that can call the Worker.
 - **Worker**: accepts only the Gateway-to-Worker service credential. It does not authenticate end users or OAuth clients.
-- **MCP Server**: validates the bearer token for its own resource audience, maps the delegated caller identity/scopes to Gateway requests, and exposes only the MCP protocol surface.
-- **PostgreSQL**: durable source of truth for users, client registrations, consent, login sessions, authorization codes, access/refresh tokens, browser-session ownership and security audit events.
+- **MCP Server**: future independent protocol adapter. It must validate the token for its own resource audience and delegate browser operations to the Gateway; it must not invent or substitute a user identity.
+- **PostgreSQL**: durable source of truth for users, client registrations, Consent, pending authorization requests, login sessions, authorization codes, access/refresh tokens, browser-session ownership and security audit events.
 
 ## 3. OAuth protocol profile
 
-Implement authorization code grant with PKCE S256 as the only initial delegated-user grant.
+The initial delegated-user grant is Authorization Code with PKCE S256. Dynamic Client Registration is intentionally disabled; administrators register Clients through Gateway APIs.
 
-Required protocol behavior and current implementation status:
-- Authorization endpoint with strict client registration, exact redirect URI matching, response type `code`, state, PKCE S256, requested scopes and resource indicator.
-- User authentication and explicit consent before issuing a code.
-- Single-use authorization codes with short expiry; store only a cryptographic hash.
-- Token endpoint validates client, redirect URI, code, PKCE verifier, expiry and one-time consumption atomically.
-- Opaque high-entropy access tokens; store only a keyed/cryptographic hash, return the raw token once, and enforce expiry, revocation, audience and scopes on every request.
-- Refresh tokens are rotated on every use. Reuse of a consumed refresh token revokes its token family.
-- Token revocation endpoint and protected-resource metadata.
-- Authorization-server metadata and protected-resource metadata advertise only implemented endpoints and supported capabilities.
-- Public clients use `token_endpoint_auth_method=none` plus PKCE. Confidential clients use a supported client authentication method and store only a secret hash.
-- No implicit grant, password grant, resource-owner password credentials, wildcard redirects, open redirectors or bearer tokens in URLs.
+### Implemented
 
-Do not add dynamic client registration in the first implementation. Client registration is an authenticated administrator operation until a reviewed registration/consent UX exists.
+- Administrator-only OAuth Client list/create/disable/enable APIs.
+- Exact Redirect URI matching. Wildcard redirects, remote HTTP redirects, URI credentials and fragments are rejected.
+- Public Clients use `token_endpoint_auth_method=none`; Confidential Clients use `client_secret_basic`. A generated Confidential Client secret is returned once; only its SHA-256 hash is stored.
+- Authorization endpoint validates response type `code`, state, PKCE S256, registered scopes and exact resource audience.
+- User authentication and explicit Consent before code issuance.
+- Pending authorization requests use a random opaque identifier; only its SHA-256 hash is stored. The request is bound to the authenticated user, expires after 10 minutes and can be consumed once. The Consent POST cannot replace the original redirect URI, state, scopes, resource or PKCE challenge.
+- Authorization codes are random, single-use, expire after 5 minutes and are stored only as SHA-256 hashes.
+- Token endpoint validates Client authentication, Redirect URI, PKCE verifier, expiry, active user/client, resource audience and one-time code consumption in a database transaction.
+- Opaque Access Tokens expire after 15 minutes; Refresh Tokens expire after 30 days. Only token hashes are persisted.
+- Refresh Tokens rotate on every successful use. Reuse of a consumed token revokes the associated refresh-token family and its Access Tokens.
+- Token revocation endpoint supports Access Token and Refresh Token revocation.
+- The token repository can validate token expiry, revocation, active user/client, exact audience and required scopes.
+
+### Not yet implemented
+
+- OAuth Authorization Server discovery metadata.
+- Protected Resource metadata.
+- A protected Gateway Resource Server validation/delegation interface for the independent MCP Server.
+- End-to-end MCP bearer authentication and scope enforcement on each delegated browser operation.
+- Full protocol-negative, concurrency and independent security-review coverage.
+
+Do not advertise unsupported metadata or claim full OAuth 2.1 interoperability until the missing protocol and Resource Server gates pass. No implicit grant, password grant, Resource Owner Password Credentials, wildcard redirects, open redirectors or bearer tokens in URLs.
 
 ## 4. Resource and scope model
 
-The MCP Server is the protected resource. Tokens must be bound to an exact resource audience, not merely to a client ID. Initial scope vocabulary:
+The MCP Server is the intended protected resource. Tokens are bound to an exact resource audience, not merely to a Client ID. Initial scope vocabulary:
 
 - `browser.sessions.read`
 - `browser.sessions.create`
@@ -45,41 +57,43 @@ The MCP Server is the protected resource. Tokens must be bound to an exact resou
 - `browser.sessions.close`
 - `browser.artifacts.read` (only when artifact APIs exist)
 
-Scopes are checked at the MCP boundary and again by Gateway for every delegated operation. The Gateway must derive the effective user from the validated token, never from caller-supplied user IDs, session IDs alone, headers, or MCP tool arguments.
+The Gateway token repository validates audience and scopes. The next Resource Server integration must apply those checks to every delegated operation and derive the effective user only from the validated token, never from caller-supplied user IDs, session IDs alone, headers or MCP tool arguments.
 
-A token is valid only when all conditions hold: active user, active client, correct resource audience, unexpired token, not revoked, and required scope present.
+A token is valid only when the user and Client are active, the token is unexpired and not revoked, the resource audience matches exactly, and every required scope is present.
 
 ## 5. User and browser-session isolation
 
 - Every browser session is durably owned by one user in `browser_session_ownership`.
-- Every session list/detail/action/close operation checks the authenticated owner and the requested scope.
+- Every session list/detail/action/close operation checks the authenticated owner. OAuth scope enforcement must be applied when Resource Server delegation is connected.
 - User A cannot infer User B's session existence from different error responses; use consistent not-found behavior for unauthorized ownership.
 - Worker session IDs are opaque references, not authorization credentials.
-- Worker restart reconciliation marks missing worker sessions closed; Gateway restart must not lose ownership records.
-- Logout revokes the browser login session. OAuth access/refresh token revocation is explicit and separately auditable.
-- Client consent is per user + client + scope set; revocation prevents future issuance and supports revoking existing grants/tokens.
+- Worker restart reconciliation marks missing Worker sessions closed; Gateway restart does not lose ownership records.
+- Logout revokes the browser login session. OAuth token revocation is a separate protocol operation.
+- Consent is stored per user + Client with the granted scope set. Disabling a Client revokes its active Consent and existing tokens.
 
 ## 6. Credential and secret handling
 
-- Passwords: scrypt or Argon2id with per-password salt and explicit parameters; never reversible encryption or plaintext.
-- Authorization codes, access tokens, refresh tokens, login session IDs and client secrets: high entropy; store only hashes (keyed hashes where operationally appropriate).
-- Cookie signing and token-hash pepper values are independent secrets, supplied through environment/secret manager and never reused for Worker authentication.
-- Secrets are never logged, placed in URLs, or included in browser artifacts.
-- PostgreSQL is private to the control network, has a persistent volume, health checks and backup/restore procedure.
+- Passwords: scrypt with per-password salt and explicit parameters; never reversible encryption or plaintext.
+- Authorization codes, pending authorization IDs, access tokens, refresh tokens and login session IDs: high entropy; only SHA-256 hashes are stored.
+- Confidential Client secrets: high entropy, returned once and stored only as a SHA-256 hash.
+- Secrets are never logged, placed in URLs or included in browser artifacts.
+- PostgreSQL is private to the control network and requires a persistent volume, health checks and a backup/restore procedure.
+- Worker bearer credentials remain server-side and are never exposed to Console or OAuth Clients.
 
 ## 7. Persistence model
 
-Migration `cloud/gateway/migrations/0001_identity_authorization.sql` establishes users, OAuth clients, consents, authorization codes, access/refresh tokens, login sessions, browser-session ownership and security audit events.
+Migrations `0001` through `0006` establish users, OAuth Clients, Consent, resource-bound credentials, user roles, Access/Refresh Tokens, pending authorization requests, login sessions, browser-session ownership and security audit events.
 
-Implemented: PostgreSQL 16 deployment service, checksum-verified migration runner, transaction-safe bootstrap initialization, salted scrypt password hashes, opaque hashed login sessions, durable browser-session ownership and Gateway restart integration coverage. Resource-audience and confidential-client credential columns are present in migration 0002.\n\nNot yet implemented: OAuth protocol endpoints, transactional authorization-code/token repositories, backup/restore verification, complete user lifecycle management, role/permission policy and durable login-rate-limit state. A schema column alone does not mean its corresponding protocol behavior is implemented.
+Implemented and CI-tested: PostgreSQL 16 service, checksum-verified migration runner, transaction-safe administrator bootstrap, salted scrypt password hashes, opaque hashed login sessions, durable browser-session ownership, administrator Client registration, exact redirect/resource/scope validation, user-bound single-use Consent, PKCE S256 code exchange, hashed opaque Access/Refresh Tokens, refresh rotation/replay-family revocation and token revocation.
+
+Not yet implemented: OAuth discovery, protected-resource metadata, Gateway Resource Server validation/delegation endpoint, independent MCP adapter, backup/restore verification, complete user lifecycle UI, MFA and durable login-rate-limit state. A schema column or repository method alone does not mean a protocol integration is complete.
 
 ## 8. Implementation sequence and acceptance gates
 
-1. **Persistence**: PostgreSQL service, migration runner, transaction-safe repositories, readiness/health checks, restart persistence tests.
-2. **Identity**: bootstrap first administrator from one-time environment configuration; password hashing, login sessions, logout/revocation, user lifecycle and audit.
-3. **OAuth AS**: metadata, authorization, consent, code+PKCE S256, token, refresh rotation, revocation and negative protocol tests.
-4. **Resource authorization**: audience validation, scope policy, token introspection/internal validation, owner-scoped Gateway API.
-5. **MCP Server**: independent package/image/release; protected resource metadata, bearer validation, scope mapping and Gateway delegation.
-6. **Security verification**: cross-user/session isolation, cross-client denial, wrong-audience denial, code replay, PKCE downgrade, redirect mismatch, refresh reuse, revoked token, expiry, restart and concurrency tests.
+1. **Persistence and identity**: implemented; continue backup/restore, MFA and durable rate-limit hardening.
+2. **OAuth Client registry and Authorization Server core**: implemented for registration, authorization, Consent, Authorization Code + PKCE S256, token exchange, refresh rotation and revocation. Remaining: discovery metadata and broader negative/concurrency tests.
+3. **Resource authorization**: token repository validation exists. Next: protected Gateway validation/delegation interface and per-operation scope enforcement.
+4. **MCP Server**: independent package/image/release; protected-resource metadata, bearer validation, scope mapping and Gateway delegation.
+5. **Security verification**: cross-user/session isolation, cross-Client denial, wrong-audience denial, code replay, PKCE downgrade, redirect mismatch, refresh reuse, revoked token, expiry, restart and concurrency tests.
 
-No phase may be described as complete until its implementation and automated tests pass. Do not publish the MCP Server as multi-user capable before all six gates pass.
+No phase may be described as complete until its implementation and automated tests pass. Do not publish the MCP Server as multi-user capable before the Resource Server and security gates pass.
