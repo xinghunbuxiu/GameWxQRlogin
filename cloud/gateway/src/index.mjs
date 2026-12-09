@@ -88,20 +88,8 @@ function escapeHtml(value) {
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[character]);
 }
-function authorizationPage(res, client, request) {
-  const fields = {
-    client_id: request.clientId,
-    redirect_uri: request.redirectUri,
-    response_type: "code",
-    scope: request.scopes.join(" "),
-    state: request.state,
-    code_challenge: request.codeChallenge,
-    code_challenge_method: "S256",
-    resource: request.resource,
-    ...(request.nonce ? { nonce: request.nonce } : {})
-  };
-  const hidden = Object.entries(fields).map(([name, value]) =>
-    `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`).join("");
+function authorizationPage(res, client, request, requestId) {
+  const hidden = `<input type="hidden" name="request_id" value="${escapeHtml(requestId)}">`;
   const scopes = request.scopes.map(scope => `<li>${escapeHtml(scope)}</li>`).join("");
   const body = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorize ${escapeHtml(client.client_name)}</title><h1>Authorize application</h1><p><strong>${escapeHtml(client.client_name)}</strong> requests access to Lixh Browser.</p><p>Resource: ${escapeHtml(request.resource)}</p><p>Requested permissions:</p><ul>${scopes}</ul><form method="post" action="/oauth/authorize/consent">${hidden}<button type="submit" name="decision" value="approve">Approve</button> <button type="submit" name="decision" value="deny">Deny</button></form></html>`;
   res.writeHead(200, {
@@ -273,7 +261,10 @@ const server = createServer(async (req, res) => {
         resource: url.searchParams.get("resource"),
         nonce: url.searchParams.get("nonce") ?? undefined
       }, client);
-      authorizationPage(res, client, { ...request, clientId });
+      const requestId = await oauthAuthorizationStore.createPendingAuthorization({
+        userId: user.id, clientId: client.id, request
+      });
+      authorizationPage(res, client, request, requestId);
       return;
     } catch (error) {
       const errors = ["invalid_client", "unsupported_response_type", "invalid_redirect_uri", "invalid_state", "invalid_code_challenge", "invalid_scope", "invalid_target", "invalid_request"];
@@ -284,39 +275,17 @@ const server = createServer(async (req, res) => {
     if (!sameOrigin(req)) return json(res, 403, { error: "origin check failed" });
     try {
       const form = await bodyForm(req);
-      const client = await oauthAuthorizationStore.getActiveClient(form.client_id ?? "");
-      const request = oauthAuthorizationStore.validateRequest({
-        responseType: form.response_type,
-        redirectUri: form.redirect_uri,
-        state: form.state,
-        scope: form.scope,
-        codeChallenge: form.code_challenge,
-        codeChallengeMethod: form.code_challenge_method,
-        resource: form.resource,
-        nonce: form.nonce || undefined
-      }, client);
-      const callback = new URL(request.redirectUri);
-      callback.searchParams.set("state", request.state);
-      if (form.decision === "deny") {
-        callback.searchParams.set("error", "access_denied");
-      } else if (form.decision === "approve") {
-        await oauthAuthorizationStore.grantConsent({
-          userId: user.id, clientId: client.id, scopes: request.scopes, actorUserId: user.id
-        });
-        const authorization = await oauthAuthorizationStore.issueAuthorizationCode({
-          clientId: client.id, userId: user.id, redirectUri: request.redirectUri,
-          scopes: request.scopes, resource: request.resource,
-          codeChallenge: request.codeChallenge, nonce: request.nonce
-        });
-        callback.searchParams.set("code", authorization.code);
-      } else {
-        return json(res, 400, { error: "invalid_consent_decision" });
-      }
+      const result = await oauthAuthorizationStore.completeConsent({
+        requestId: form.request_id, userId: user.id, decision: form.decision
+      });
+      const callback = new URL(result.redirectUri);
+      callback.searchParams.set("state", result.state);
+      if (result.decision === "deny") callback.searchParams.set("error", "access_denied");
+      else callback.searchParams.set("code", result.code);
       res.writeHead(302, { location: callback.href, "cache-control": "no-store", "referrer-policy": "no-referrer" });
       return res.end();
     } catch (error) {
-      process.stderr.write(`OAuth consent request failed: ${error instanceof Error ? error.message : "unknown error"}\\n`);
-      return json(res, 400, { error: error.message.startsWith("invalid_") ? error.message : "consent_request_failed" });
+      return json(res, 400, { error: error.message === "invalid_consent_request" ? error.message : "consent_request_failed" });
     }
   }
   if ((url.pathname.startsWith("/api/lixh-browser/") || url.pathname.startsWith("/api/admin/") || url.pathname.startsWith("/oauth/")) && req.method !== "GET" && !sameOrigin(req)) return json(res, 403, { error: "origin check failed" });
