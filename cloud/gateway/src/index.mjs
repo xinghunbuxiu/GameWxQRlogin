@@ -334,7 +334,7 @@ const server = createServer(async (req, res) => {
       return json(res, 400, { error: error.message === "invalid_consent_request" ? error.message : "consent_request_failed" });
     }
   }
-  if ((url.pathname.startsWith("/api/lixh-browser/") || url.pathname.startsWith("/api/admin/") || url.pathname.startsWith("/oauth/")) && req.method !== "GET" && !sameOrigin(req)) return json(res, 403, { error: "origin check failed" });
+  if ((url.pathname.startsWith("/api/lixh-browser/") || url.pathname.startsWith("/api/admin/") || url.pathname.startsWith("/oauth/")) && req.method !== "GET" && user.authType !== "oauth" && !sameOrigin(req)) return json(res, 403, { error: "origin check failed" });
 
   if (url.pathname.startsWith("/api/admin/")) {
     if (user.role !== "admin") return json(res, 403, { error: "administrator permission required" });
