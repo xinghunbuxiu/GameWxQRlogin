@@ -314,7 +314,13 @@ const server = createServer(async (req, res) => {
       try {
         const body = await bodyJson(req);
         const updated = await authStore.setUserStatus(userStatusMatch[1], String(body.status ?? ""), user.id);
-        return updated ? json(res, 200, { user: updated }) : json(res, 404, { error: "user not found" });
+        if (!updated) return json(res, 404, { error: "user not found" });
+        for (const workerSessionId of updated.closedBrowserSessionIds ?? []) {
+          screenshotLastCapture.delete(workerSessionId);
+          try { await callWorker(`/v1/sessions/${workerSessionId}/close`, "POST"); } catch {}
+        }
+        const { closedBrowserSessionIds, ...userRecord } = updated;
+        return json(res, 200, { user: userRecord });
       } catch (error) {
         const status = error.message.startsWith("Invalid user status") || error.message.includes("last active administrator") || error.message.includes("disable their own account") ? 400 : 503;
         return json(res, status, { error: status === 503 ? "identity service unavailable" : error.message });
