@@ -1,23 +1,24 @@
 import { createServer } from "node:http";
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { createDatabase } from "./database.mjs";
+import { createAuthStore, authSessionLifetimeSeconds } from "./auth-store.mjs";
 
 const host = process.env.LIXH_BROWSER_GATEWAY_HOST ?? "127.0.0.1";
 const port = Number(process.env.LIXH_BROWSER_GATEWAY_PORT ?? 4319);
 const workerUrl = (process.env.LIXH_BROWSER_WORKER_URL ?? "http://127.0.0.1:4318").replace(/\/$/, "");
 const workerToken = process.env.LIXH_BROWSER_WORKER_TOKEN ?? "";
 const database = createDatabase(process.env.LIXH_BROWSER_DATABASE_URL);
-const adminPassword = process.env.LIXH_BROWSER_CONSOLE_PASSWORD ?? "";
+const bootstrapUsername = process.env.LIXH_BROWSER_BOOTSTRAP_USERNAME ?? "admin";
+const bootstrapPassword = process.env.LIXH_BROWSER_BOOTSTRAP_PASSWORD ?? "";
 const cookieSecret = process.env.LIXH_BROWSER_COOKIE_SECRET ?? "";
 const secureCookie = process.env.LIXH_BROWSER_COOKIE_SECURE === "true";
 const cookieName = "lixh_browser_console";
-const sessionTtlMs = 8 * 60 * 60 * 1000;
 const loginAttemptTtlMs = 10 * 60 * 1000;
 const maxTrackedAuthSessions = 10_000;
 const maxTrackedLoginIps = 10_000;
 const maxBodyBytes = 8 * 1024;
-const ownedSessions = new Map();
-const activeAuthSessions = new Map();
+const screenshotLastCapture = new Map();
+const loginAttempts = new Map();
+const authStore = createAuthStore(database.pool);
 const screenshotLastCapture = new Map();
 const loginAttempts = new Map();
 
@@ -28,32 +29,14 @@ function json(res, status, body, headers = {}) {
 function cookieHeader(value, maxAge) {
   return `${cookieName}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secureCookie ? "; Secure" : ""}`;
 }
-function sign(value) { return createHmac("sha256", cookieSecret).update(value).digest("base64url"); }
-function makeCookie(user) {
-  pruneExpiredState();
-  if (activeAuthSessions.size >= maxTrackedAuthSessions) throw new Error("authentication session capacity reached");
-  const nonce = randomBytes(12).toString("hex");
-  const exp = Date.now() + sessionTtlMs;
-  activeAuthSessions.set(nonce, exp);
-  const payload = Buffer.from(JSON.stringify({ user, exp, nonce })).toString("base64url");
-  return `${payload}.${sign(payload)}`;
+function cookieToken(req) {
+  return req.headers.cookie?.split(";").map(value => value.trim())
+    .find(value => value.startsWith(cookieName + "="))
+    ?.slice(cookieName.length + 1) ?? null;
 }
-function decodeCookie(req) {
-  const raw = req.headers.cookie?.split(";").map(x => x.trim()).find(x => x.startsWith(cookieName + "="))?.slice(cookieName.length + 1);
-  if (!raw) return null;
-  const [payload, signature] = raw.split(".");
-  if (!payload || !signature) return null;
-  const expected = Buffer.from(sign(payload));
-  const actual = Buffer.from(signature);
-  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
-  try {
-    const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-    if (typeof data.user !== "string" || typeof data.nonce !== "string" || data.exp <= Date.now()) return null;
-    if (activeAuthSessions.get(data.nonce) !== data.exp) return null;
-    return data;
-  } catch { return null; }
+async function userSession(req) {
+  return authStore.findSession(cookieToken(req));
 }
-function readCookie(req) { return decodeCookie(req)?.user ?? null; }
 function sameOrigin(req) {
   const origin = req.headers.origin;
   if (!origin || !req.headers.host) return false;
@@ -73,7 +56,6 @@ async function bodyJson(req) {
   }
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
-function userSession(req) { return readCookie(req); }
 function sessionIdFrom(path) {
   const match = path.match(/^\/api\/lixh-browser\/sessions\/([0-9a-f-]{36})(?:\/(events|actions|close|back|forward))?$/i);
   return match ? { id: match[1], suffix: match[2] ?? "" } : null;
@@ -88,16 +70,13 @@ async function callWorker(path, method, body) {
   const data = await response.json().catch(() => ({ error: "invalid worker response" }));
   return { status: response.status, data };
 }
-function clearSessionOwnership(sessionId) {
-  ownedSessions.delete(sessionId);
-  screenshotLastCapture.delete(sessionId);
-}
 async function callSessionWorker(sessionId, path, method, body) {
   const result = await callWorker(path, method, body);
   // A missing tab is not a missing session. Only the Worker session-level
   // 404 is authoritative enough to revoke the Gateway ownership record.
   if (result.status === 404 && result.data?.error === "session not found") {
-    clearSessionOwnership(sessionId);
+    await database.pool.query("UPDATE browser_session_ownership SET closed_at = now() WHERE worker_session_id = $1 AND closed_at IS NULL", [sessionId]);
+    screenshotLastCapture.delete(sessionId);
   }
   return result;
 }
@@ -114,9 +93,6 @@ async function callWorkerImage(path) {
   return { status: response.status, data: Buffer.from(await response.arrayBuffer()), contentType: response.headers.get("content-type") ?? "image/jpeg" };
 }
 function pruneExpiredState(now = Date.now()) {
-  for (const [nonce, expiresAt] of activeAuthSessions) {
-    if (expiresAt <= now) activeAuthSessions.delete(nonce);
-  }
   for (const [ip, record] of loginAttempts) {
     if (now - record.startedAt >= loginAttemptTtlMs) loginAttempts.delete(ip);
   }
@@ -142,8 +118,8 @@ function equalSecret(a, b) {
   return aa.length === bb.length && aa.length > 0 && timingSafeEqual(aa, bb);
 }
 
-if (!adminPassword || !cookieSecret || !workerToken) {
-  process.stderr.write("Missing required env: LIXH_BROWSER_CONSOLE_PASSWORD, LIXH_BROWSER_COOKIE_SECRET, LIXH_BROWSER_WORKER_TOKEN\n");
+if (!bootstrapPassword || bootstrapPassword.length < 12 || !cookieSecret || !workerToken) {
+  process.stderr.write("Missing required env: LIXH_BROWSER_BOOTSTRAP_PASSWORD (minimum 12 characters), LIXH_BROWSER_COOKIE_SECRET, LIXH_BROWSER_WORKER_TOKEN\\n");
   process.exit(1);
 }
 
@@ -160,21 +136,22 @@ const server = createServer(async (req, res) => {
     if (!loginAllowed(ip)) return json(res, 429, { error: "too many login attempts" });
     try {
       const body = await bodyJson(req);
-      if (!equalSecret(String(body.password ?? ""), adminPassword)) {
+      const authenticatedUser = await authStore.authenticate(String(body.username ?? bootstrapUsername), String(body.password ?? ""));
+      if (!authenticatedUser) {
         recordLoginFailure(ip);
         return json(res, 401, { error: "invalid credentials" });
       }
       loginAttempts.delete(ip);
-      return json(res, 200, { authenticated: true }, { "set-cookie": cookieHeader(makeCookie("admin"), Math.floor(sessionTtlMs / 1000)) });
+      const session = await authStore.createSession(authenticatedUser.id);
+      return json(res, 200, { authenticated: true, user: { id: authenticatedUser.id, username: authenticatedUser.username } }, { "set-cookie": cookieHeader(session.token, authSessionLifetimeSeconds) });
     } catch (error) { return json(res, 400, { error: error.message }); }
   }
 
-  const user = userSession(req);
-  if (req.method === "GET" && url.pathname === "/api/auth/me") return json(res, 200, { authenticated: !!user, user: user ?? null });
+  const user = await userSession(req);
+  if (req.method === "GET" && url.pathname === "/api/auth/me") return json(res, 200, { authenticated: !!user, user: user ? { id: user.id, username: user.username } : null });
   if (req.method === "POST" && url.pathname === "/api/auth/logout") {
     if (!sameOrigin(req)) return json(res, 403, { error: "origin check failed" });
-    const current = decodeCookie(req);
-    if (current) activeAuthSessions.delete(current.nonce);
+    await authStore.revokeSession(cookieToken(req));
     return json(res, 200, { authenticated: false }, { "set-cookie": cookieHeader("", 0) });
   }
   if (!user) return json(res, 401, { error: "authentication required" });
@@ -187,7 +164,10 @@ const server = createServer(async (req, res) => {
       const result = await callWorker("/v1/sessions", "POST", { profile: body.profile });
       if (result.status >= 200 && result.status < 300 && result.data.session?.sessionId) {
         const id = result.data.session.sessionId;
-        ownedSessions.set(id, { user, profile: body.profile, createdAt: result.data.session.createdAt });
+        await database.pool.query(
+          "INSERT INTO browser_session_ownership (worker_session_id, user_id, profile, created_at) VALUES ($1, $2, $3, COALESCE($4::timestamptz, now())) ON CONFLICT (worker_session_id) DO UPDATE SET user_id = EXCLUDED.user_id, profile = EXCLUDED.profile, closed_at = NULL",
+          [id, user.id, body.profile, result.data.session.createdAt ?? null]
+        );
       }
       return json(res, result.status, result.data);
     } catch (error) { return json(res, 502, { error: error.message }); }
@@ -200,30 +180,33 @@ const server = createServer(async (req, res) => {
         return json(res, inventory.status >= 400 ? inventory.status : 502, inventory.data);
       }
       const activeIds = new Set(inventory.data.sessions.map(session => session?.sessionId).filter(id => typeof id === "string"));
-      for (const sessionId of ownedSessions.keys()) {
-        if (!activeIds.has(sessionId)) {
-          ownedSessions.delete(sessionId);
-          screenshotLastCapture.delete(sessionId);
-        }
-      }
-      const sessions = [...ownedSessions.entries()]
-        .filter(([, value]) => value.user === user)
-        .map(([sessionId, value]) => ({ sessionId, ...value }));
-      return json(res, 200, { sessions });
+      const stale = await database.pool.query(
+        "UPDATE browser_session_ownership SET closed_at = now() WHERE closed_at IS NULL AND NOT (worker_session_id = ANY($1::uuid[])) RETURNING worker_session_id",
+        [[...activeIds]]
+      );
+      for (const row of stale.rows) screenshotLastCapture.delete(row.worker_session_id);
+      const owned = await database.pool.query(
+        "SELECT worker_session_id AS \"sessionId\", profile, created_at AS \"createdAt\" FROM browser_session_ownership WHERE user_id = $1 AND closed_at IS NULL ORDER BY created_at DESC",
+        [user.id]
+      );
+      return json(res, 200, { sessions: owned.rows });
     } catch (error) { return json(res, 502, { error: error.message }); }
   }
 
   const screenshotMatch = url.pathname.match(/^\/api\/lixh-browser\/sessions\/([0-9a-f-]{36})\/screenshot$/i);
   if (req.method === "GET" && screenshotMatch) {
     const id = screenshotMatch[1];
-    const ownership = ownedSessions.get(id);
-    if (!ownership || ownership.user !== user) return json(res, 404, { error: "session not found" });
+    const ownership = await database.pool.query("SELECT 1 FROM browser_session_ownership WHERE worker_session_id = $1 AND user_id = $2 AND closed_at IS NULL", [id, user.id]);
+    if (!ownership.rowCount) return json(res, 404, { error: "session not found" });
     const lastCapture = screenshotLastCapture.get(id) ?? 0;
     if (Date.now() - lastCapture < 700) return json(res, 429, { error: "screenshot rate limit exceeded" });
     screenshotLastCapture.set(id, Date.now());
     try {
       const result = await callWorkerImage(`/v1/sessions/${id}/screenshot`);
-      if (result.status === 404 && result.data?.error === "session not found") clearSessionOwnership(id);
+      if (result.status === 404 && result.data?.error === "session not found") {
+        await database.pool.query("UPDATE browser_session_ownership SET closed_at = now() WHERE worker_session_id = $1 AND closed_at IS NULL", [id]);
+        screenshotLastCapture.delete(id);
+      }
       if (Buffer.isBuffer(result.data)) {
         res.writeHead(200, { "content-type": result.contentType, "cache-control": "no-store, no-cache, must-revalidate", "x-content-type-options": "nosniff", "content-length": result.data.length });
         return res.end(result.data);
@@ -236,8 +219,8 @@ const server = createServer(async (req, res) => {
   const tabMatch = url.pathname.match(/^\/api\/lixh-browser\/sessions\/([0-9a-f-]{36})\/tabs\/([0-9a-f-]{36})\/(activate|close)$/i);
   if (tabsMatch || tabMatch) {
     const id = (tabsMatch ?? tabMatch)[1];
-    const ownership = ownedSessions.get(id);
-    if (!ownership || ownership.user !== user) return json(res, 404, { error: "session not found" });
+    const ownership = await database.pool.query("SELECT 1 FROM browser_session_ownership WHERE worker_session_id = $1 AND user_id = $2 AND closed_at IS NULL", [id, user.id]);
+    if (!ownership.rowCount) return json(res, 404, { error: "session not found" });
     try {
       if (tabsMatch && req.method === "GET") { const result = await callSessionWorker(id, `/v1/sessions/${id}/tabs`, "GET"); return json(res, result.status, result.data); }
       if (tabsMatch && req.method === "POST") { const result = await callSessionWorker(id, `/v1/sessions/${id}/tabs`, "POST"); return json(res, result.status, result.data); }
@@ -246,8 +229,8 @@ const server = createServer(async (req, res) => {
   }
   const session = sessionIdFrom(url.pathname);
   if (session) {
-    const ownership = ownedSessions.get(session.id);
-    if (!ownership || ownership.user !== user) return json(res, 404, { error: "session not found" });
+    const ownership = await database.pool.query("SELECT 1 FROM browser_session_ownership WHERE worker_session_id = $1 AND user_id = $2 AND closed_at IS NULL", [session.id, user.id]);
+    if (!ownership.rowCount) return json(res, 404, { error: "session not found" });
     try {
       if (!session.suffix && req.method === "POST") {
         const body = await bodyJson(req);
@@ -269,7 +252,10 @@ const server = createServer(async (req, res) => {
       }
       if (session.suffix === "close" && req.method === "POST") {
         const result = await callSessionWorker(session.id, `/v1/sessions/${session.id}/close`, "POST");
-        if (result.status >= 200 && result.status < 300) { ownedSessions.delete(session.id); screenshotLastCapture.delete(session.id); }
+        if (result.status >= 200 && result.status < 300) {
+          await database.pool.query("UPDATE browser_session_ownership SET closed_at = now() WHERE worker_session_id = $1 AND user_id = $2 AND closed_at IS NULL", [session.id, user.id]);
+          screenshotLastCapture.delete(session.id);
+        }
         return json(res, result.status, result.data);
       }
     } catch (error) { return json(res, 502, { error: error.message }); }
@@ -278,6 +264,7 @@ const server = createServer(async (req, res) => {
 });
 
 await database.migrate();
+await authStore.bootstrapAdministrator(bootstrapUsername, bootstrapPassword);
 server.listen(port, host, () => process.stdout.write(`Lixh Browser gateway listening on http://${host}:${port}\\n`));
 
 async function shutdown() {
