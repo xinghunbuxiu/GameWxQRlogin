@@ -33,8 +33,8 @@ jobs:
         env:
           LIXH_BROWSER_DATABASE_PASSWORD: ci-database-password-not-for-production
           LIXH_BROWSER_WORKER_TOKEN: ci-worker-token-not-for-production
-          LIXH_BROWSER_CONSOLE_PASSWORD: ci-console-password-not-for-production
-          LIXH_BROWSER_COOKIE_SECRET: ci-cookie-secret-not-for-production
+          LIXH_BROWSER_BOOTSTRAP_USERNAME: admin
+          LIXH_BROWSER_BOOTSTRAP_PASSWORD: ci-bootstrap-password-not-for-production
         run: docker compose -f cloud/deploy/compose.yaml config --quiet
       - name: Build and parse egress proxy configuration
         run: |
@@ -75,8 +75,8 @@ jobs:
     env:
       LIXH_BROWSER_DATABASE_PASSWORD: ci-database-password-not-for-production
       LIXH_BROWSER_WORKER_TOKEN: ci-worker-token-not-for-production
-      LIXH_BROWSER_CONSOLE_PASSWORD: ci-console-password-not-for-production
-      LIXH_BROWSER_COOKIE_SECRET: ci-cookie-secret-not-for-production
+      LIXH_BROWSER_BOOTSTRAP_USERNAME: admin
+      LIXH_BROWSER_BOOTSTRAP_PASSWORD: ci-bootstrap-password-not-for-production
     steps:
       - uses: actions/checkout@v4
       - name: Build and start isolated Docker stack
