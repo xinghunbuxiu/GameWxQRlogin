@@ -20,7 +20,7 @@ function sendJson(res, status, payload, headers = {}) {
 }
 
 function bearerToken(value) {
-  const match = value?.match(/^Bearer ([A-Za-z0-9_-]{43})$/);
+  const match = value?.match(/^Bearer ([A-Za-z0-9_-]{43})$/i);
   return match?.[1] ?? null;
 }
 
