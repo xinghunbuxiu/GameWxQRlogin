@@ -239,6 +239,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   });
   assert.equal(refreshed.status, 200);
   const rotatedTokens = await refreshed.json();
+  const rotatedHeaders = { authorization: "Bearer " + rotatedTokens.access_token };
   assert.notEqual(rotatedTokens.refresh_token, initialTokens.refresh_token);
   const revokedAccess = await fetch(base + "/oauth/revoke", {
     method: "POST",
@@ -258,15 +259,15 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   });
   assert.equal(revokedFamily.status, 400);
   assert.equal((await revokedFamily.json()).error, "invalid_grant");
-  const revokedBearer = await fetch(base + "/api/lixh-browser/sessions", { headers: oauthHeaders });
+  const revokedBearer = await fetch(base + "/api/lixh-browser/sessions", { headers: rotatedHeaders });
   assert.equal(revokedBearer.status, 401, "revoked Access Tokens must no longer authorize Gateway browser APIs");
   const created = await fetch(base + "/api/lixh-browser/sessions", { method: "POST", headers, body: JSON.stringify({ profile: "android" }) });
   assert.equal(created.status, 201);
   assert.equal((await created.json()).session.profile, "android");
-  const oauthOwnedSessions = await fetch(base + "/api/lixh-browser/sessions", { headers: oauthHeaders });
+  const oauthOwnedSessions = await fetch(base + "/api/lixh-browser/sessions", { headers: rotatedHeaders });
   assert.equal((await oauthOwnedSessions.json()).sessions.length, 1, "OAuth subject must resolve to the same durable user ownership");
   const missingControlScope = await fetch(base + "/api/lixh-browser/sessions/123e4567-e89b-42d3-a456-426614174000/actions", {
-    method: "POST", headers: oauthHeaders, body: JSON.stringify({ action: "click", selector: "#button" })
+    method: "POST", headers: rotatedHeaders, body: JSON.stringify({ action: "click", selector: "#button" })
   });
   assert.equal(missingControlScope.status, 403);
   assert.equal((await missingControlScope.json()).error, "insufficient_scope");
