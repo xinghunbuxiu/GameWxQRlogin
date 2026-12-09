@@ -119,7 +119,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
     headers: { cookie, origin, "content-type": "application/x-www-form-urlencoded" },
     body: consentBody
   });
-  assert.equal(consent.status, 302);
+  assert.equal(consent.status, 302, await consent.clone().text());
   const callback = new URL(consent.headers.get("location"));
   assert.equal(callback.origin + callback.pathname, "https://client.example/callback");
   assert.equal(callback.searchParams.get("state"), "integration-state-value-123456");
