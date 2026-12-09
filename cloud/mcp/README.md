@@ -1,6 +1,6 @@
 # Lixh Browser MCP Server
 
-Independent MCP Streamable HTTP adapter. The service exposes MCP tools but owns no browser runtime, user database, OAuth grant store or Worker credential.
+Independent MCP Streamable HTTP adapter built on the official MCP TypeScript SDK v2 (2026-07-28 protocol). The service exposes MCP tools but owns no browser runtime, user database, OAuth grant store or Worker credential.
 
 ## Runtime configuration
 
@@ -12,11 +12,11 @@ Independent MCP Streamable HTTP adapter. The service exposes MCP tools but owns 
 
 ## Authentication and trust boundary
 
-The MCP endpoint requires an OAuth Bearer Access Token. It forwards the exact caller token to the Gateway for every operation. The adapter does not persist, refresh, introspect, exchange or log tokens. It never accepts a user ID, role, Worker credential or ownership override as a tool argument.
+The MCP endpoint requires an OAuth Bearer Access Token. Before MCP initialization or tool discovery, it validates the exact caller token against the Gateway's audience-bound token validation endpoint. It then forwards the same token to the Gateway for every tool operation. The adapter does not persist, refresh, exchange or log tokens. It never accepts a user ID, role, Worker credential or ownership override as a tool argument.
 
-The Gateway remains authoritative for token validity, user/client status, resource audience, route-specific scope and durable browser-session ownership. A 401 response advertises the RFC 9728 Protected Resource Metadata URL. Configure the public reverse proxy to route `/mcp` to this service and the OAuth endpoints / metadata to Gateway.
+The Gateway remains authoritative for token validity, user/client status, resource audience, route-specific scope and durable browser-session ownership. The adapter rejects cross-origin browser requests; the public reverse proxy must enforce HTTPS and an allow-list for Host headers. A 401 response advertises the RFC 9728 Protected Resource Metadata URL. Configure the public reverse proxy to route `/mcp` to this service and the OAuth endpoints / metadata to Gateway.
 
-The MCP service is stateless across HTTP requests. It uses the MCP SDK Streamable HTTP transport without server-side MCP session IDs; the OAuth token is supplied on every request. Deploy it on a private control network behind an HTTPS reverse proxy.
+The MCP service is stateless across HTTP requests and uses the SDK v2 per-request handler. It negotiates the 2026-07-28 protocol only; legacy protocol negotiation is explicitly rejected. The OAuth token is supplied and revalidated on every request. Deploy it on a private control network behind an HTTPS reverse proxy.
 
 ## Tools
 
