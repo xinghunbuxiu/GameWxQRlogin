@@ -1,7 +1,7 @@
 # Lixh Browser Naming and Repository Boundaries
 
 Date: 2026-12-09  
-Status: Accepted naming baseline; implementation migration in progress.
+Status: Accepted naming baseline; canonical Lixh Browser migration is in place.
 
 ## Canonical product identifiers
 
@@ -39,7 +39,7 @@ The current Playwright feature branch remains `feature/gamepilot-playwright-clou
 
 ## Authentication and MCP boundary
 
-The current Gateway is still a single-administrator prototype using a shared password and in-memory session ownership. This is not OAuth 2.0, multi-user identity, durable authorization, or a production-ready delegated-access model.
+The Gateway now persists user identities, salted scrypt password hashes, opaque login-session hashes and browser-session ownership in PostgreSQL. The initial administrator is created once from bootstrap environment configuration. This is not yet a complete user-management system or OAuth 2.1 authorization server: account lifecycle administration, roles, MFA, consent, token issuance, delegated scopes and MCP authorization remain unimplemented.
 
 The future MCP Server must be an independently installable/publishable protocol adapter. It must delegate business operations to the Gateway rather than duplicate Worker/session logic. OAuth 2.0 authorization, caller identity propagation, per-user/session ownership and least-privilege scopes must be implemented and tested before claiming multi-user MCP support.
 
