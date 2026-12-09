@@ -1,10 +1,12 @@
 import { createServer } from "node:http";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createDatabase } from "./database.mjs";
 
 const host = process.env.LIXH_BROWSER_GATEWAY_HOST ?? "127.0.0.1";
 const port = Number(process.env.LIXH_BROWSER_GATEWAY_PORT ?? 4319);
 const workerUrl = (process.env.LIXH_BROWSER_WORKER_URL ?? "http://127.0.0.1:4318").replace(/\/$/, "");
 const workerToken = process.env.LIXH_BROWSER_WORKER_TOKEN ?? "";
+const database = createDatabase(process.env.LIXH_BROWSER_DATABASE_URL);
 const adminPassword = process.env.LIXH_BROWSER_CONSOLE_PASSWORD ?? "";
 const cookieSecret = process.env.LIXH_BROWSER_COOKIE_SECRET ?? "";
 const secureCookie = process.env.LIXH_BROWSER_COOKIE_SECURE === "true";
