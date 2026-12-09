@@ -83,7 +83,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   assert.equal(serverMetadata.authorization_endpoint, base + "/oauth/authorize");
   assert.deepEqual(serverMetadata.code_challenge_methods_supported, ["S256"]);
   assert.deepEqual(serverMetadata.grant_types_supported, ["authorization_code", "refresh_token"]);
-  const resourceMetadataResponse = await fetch(base + "/.well-known/oauth-protected-resource");
+  const resourceMetadataResponse = await fetch(base + "/.well-known/oauth-protected-resource/mcp");
   assert.equal(resourceMetadataResponse.status, 200);
   const resourceMetadata = await resourceMetadataResponse.json();
   assert.equal(resourceMetadata.resource, "https://resource.example/mcp");
