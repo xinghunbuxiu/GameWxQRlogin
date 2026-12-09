@@ -1,12 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-
-const supportedScopes = new Set([
-  "browser.sessions.read",
-  "browser.sessions.create",
-  "browser.sessions.control",
-  "browser.sessions.close",
-  "browser.artifacts.read"
-]);
+import { isSupportedOAuthScope } from "./oauth-scopes.mjs";
 
 function digest(value) {
   return createHash("sha256").update(value, "utf8").digest();
@@ -35,7 +28,7 @@ function normalizeInput(input) {
   if (redirectUris.length !== input.redirectUris.length) throw new Error("Redirect URIs must be unique");
   if (!Array.isArray(input.allowedScopes) || input.allowedScopes.length === 0) throw new Error("At least one scope is required");
   const allowedScopes = [...new Set(input.allowedScopes)];
-  if (allowedScopes.some(scope => !supportedScopes.has(scope))) throw new Error("Unsupported OAuth scope");
+  if (allowedScopes.some(scope => !isSupportedOAuthScope(scope))) throw new Error("Unsupported OAuth scope");
   if (!Array.isArray(input.allowedResources) || input.allowedResources.length === 0 || input.allowedResources.length > 10) {
     throw new Error("Provide 1-10 resource audiences");
   }
