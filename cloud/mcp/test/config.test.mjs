@@ -29,3 +29,10 @@ test("rejects Gateway URLs with credentials or non-origin paths", () => {
   assert.throws(() => loadConfig({ ...valid, LIXH_BROWSER_MCP_GATEWAY_URL: "http://user:pass@gateway:4319" }), /HTTP\(S\) origin/);
   assert.throws(() => loadConfig({ ...valid, LIXH_BROWSER_MCP_GATEWAY_URL: "http://gateway:4319/internal" }), /HTTP\(S\) origin/);
 });
+
+test("requires the MCP resource and OAuth issuer to share the public origin", () => {
+  assert.throws(() => loadConfig({
+    ...valid,
+    LIXH_BROWSER_MCP_OAUTH_ISSUER: "https://identity.example.com"
+  }), /must share the public origin/);
+});
