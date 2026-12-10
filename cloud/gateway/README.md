@@ -14,6 +14,7 @@ Node.js 22 same-origin BFF, OAuth 2.1 Authorization Server core and browser Reso
 - `LIXH_BROWSER_BOOTSTRAP_PASSWORD`: initial administrator password (12-1024 characters), required only while the database has no users. Remove it after the first successful startup.
 - `LIXH_BROWSER_RESOURCE_AUDIENCE`: exact canonical HTTPS resource URI used by OAuth Clients. Required to authorize OAuth Bearer Tokens on `/api/lixh-browser/*`; it must exactly match the Client's registered/requested `resource` value.
 - `LIXH_BROWSER_OAUTH_ISSUER`: public HTTPS origin for OAuth discovery and authorization endpoints. HTTP is accepted only for loopback development. Must not include a path, query or fragment.
+- `LIXH_BROWSER_OAUTH_CIMD_ALLOWED_HOSTS`: optional comma-separated exact HTTPS host allowlist for OAuth Client ID Metadata Document fetches. Set `chatgpt.com` to enable ChatGPT CIMD; an empty value disables CIMD.
 
 ## Startup
 
@@ -38,7 +39,7 @@ The first Gateway startup against an empty database creates the administrator wi
 - `POST /oauth/authorize/consent`: consumes a user-bound, single-use pending authorization request and issues an authorization code only on approval.
 - `POST /oauth/token`: Authorization Code + PKCE S256 exchange and Refresh Token rotation. Clients request `offline_access` to receive a Refresh Token; the scope is advertised in Authorization Server metadata and does not grant browser API access.
 - `POST /oauth/revoke`: Access Token or Refresh Token revocation.
-- `GET /.well-known/oauth-authorization-server`: Authorization Server metadata.
+- `GET /.well-known/oauth-authorization-server`: Authorization Server metadata. CIMD support is advertised only when the metadata-document host allowlist is configured; DCR remains disabled.
 - `GET /.well-known/oauth-protected-resource/{resource-path}`: path-specific Protected Resource metadata for the configured resource audience.
 - `GET /api/oauth/validate`: validates the caller's opaque Access Token against the configured resource audience; returns only active status, client ID, resource and granted scopes.
 - Public Clients use `none` client authentication and PKCE. Confidential Clients use `client_secret_basic`; the generated secret is returned once and only its SHA-256 hash is stored.

@@ -5,6 +5,7 @@ import { createOAuthClientStore } from "./oauth-client-store.mjs";
 import { createOAuthAuthorizationStore } from "./oauth-authorization-store.mjs";
 import { createOAuthTokenStore } from "./oauth-token-store.mjs";
 import { oauthScope, oauthScopes } from "./oauth-scopes.mjs";
+import { createCimdClientResolver } from "./oauth-client-metadata.mjs";
 
 const host = process.env.LIXH_BROWSER_GATEWAY_HOST ?? "127.0.0.1";
 const port = Number(process.env.LIXH_BROWSER_GATEWAY_PORT ?? 4319);
@@ -26,6 +27,8 @@ const authStore = createAuthStore(database.pool);
 const oauthClientStore = createOAuthClientStore(database.pool);
 const oauthAuthorizationStore = createOAuthAuthorizationStore(database.pool);
 const oauthTokenStore = createOAuthTokenStore(database.pool);
+const cimdAllowedHosts = (process.env.LIXH_BROWSER_OAUTH_CIMD_ALLOWED_HOSTS ?? "").split(",").map(value => value.trim()).filter(Boolean);
+const cimdClientResolver = createCimdClientResolver({ allowedHosts: cimdAllowedHosts });
 
 function json(res, status, body, headers = {}) {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", ...headers });
@@ -265,6 +268,8 @@ const server = createServer(async (req, res) => {
     if (url.pathname === "/.well-known/oauth-authorization-server") {
       return json(res, 200, {
         issuer,
+        authorization_response_iss_parameter_supported: false,
+        client_id_metadata_document_supported: cimdClientResolver.enabled,
         authorization_endpoint: new URL("/oauth/authorize", issuer).href,
         token_endpoint: new URL("/oauth/token", issuer).href,
         revocation_endpoint: new URL("/oauth/revoke", issuer).href,
@@ -371,7 +376,12 @@ const server = createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname === "/oauth/authorize") {
     try {
       const clientId = url.searchParams.get("client_id") ?? "";
-      const client = await oauthAuthorizationStore.getActiveClient(clientId);
+      let client = await oauthAuthorizationStore.getActiveClient(clientId);
+      if (!client && cimdClientResolver.isSupportedClientId(clientId)) {
+        const metadata = await cimdClientResolver.resolve(clientId);
+        await oauthClientStore.registerCimdClient(metadata, resourceAudience);
+        client = await oauthAuthorizationStore.getActiveClient(clientId);
+      }
       const request = oauthAuthorizationStore.validateRequest({
         responseType: url.searchParams.get("response_type"),
         redirectUri: url.searchParams.get("redirect_uri"),

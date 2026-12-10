@@ -20,7 +20,7 @@ The Console password login is a first-party Gateway session mechanism only. It i
 
 ## 3. OAuth protocol profile
 
-The initial delegated-user grant is Authorization Code with PKCE S256. Dynamic Client Registration is intentionally disabled; administrators register Clients through Gateway APIs.
+The initial delegated-user grant is Authorization Code with PKCE S256. Dynamic Client Registration is disabled. Administrators can pre-register OAuth Clients through Gateway APIs; optional CIMD support can be enabled for an exact HTTPS hostname allowlist. CIMD documents create public clients with only the configured resource audience and server-supported scopes.
 
 ### Implemented
 
@@ -39,7 +39,7 @@ The initial delegated-user grant is Authorization Code with PKCE S256. Dynamic C
 
 ### Implemented
 
-- OAuth Authorization Server metadata at `/.well-known/oauth-authorization-server`, advertising the `offline_access` scope required by clients that need refresh-token renewal.
+- OAuth Authorization Server metadata at `/.well-known/oauth-authorization-server`, advertising `offline_access` and CIMD support only when a metadata-document host allowlist is configured. The server does not advertise DCR.
 - Path-specific Protected Resource metadata at `/.well-known/oauth-protected-resource/{resource-path}`.
 - Gateway token validation endpoint `GET /api/oauth/validate`, bound to the configured resource audience.
 - Independent MCP SDK v2 adapter using the 2026-07-28 protocol and stateless Streamable HTTP request handling.

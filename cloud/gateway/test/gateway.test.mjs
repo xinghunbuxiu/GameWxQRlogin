@@ -56,7 +56,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   const launchGateway = () => {
     const child = spawn(process.execPath, ["src/index.mjs"], {
       cwd: new URL("..", import.meta.url),
-      env: { ...process.env, LIXH_BROWSER_GATEWAY_PORT: String(gatewayPort), LIXH_BROWSER_WORKER_URL: `http://127.0.0.1:${workerPort}`, LIXH_BROWSER_WORKER_TOKEN: "worker-secret", LIXH_BROWSER_BOOTSTRAP_USERNAME: "admin", LIXH_BROWSER_BOOTSTRAP_PASSWORD: "admin-password-strong", LIXH_BROWSER_RESOURCE_AUDIENCE: "https://resource.example/mcp", LIXH_BROWSER_OAUTH_ISSUER: `http://127.0.0.1:${gatewayPort}` },
+      env: { ...process.env, LIXH_BROWSER_GATEWAY_PORT: String(gatewayPort), LIXH_BROWSER_WORKER_URL: `http://127.0.0.1:${workerPort}`, LIXH_BROWSER_WORKER_TOKEN: "worker-secret", LIXH_BROWSER_BOOTSTRAP_USERNAME: "admin", LIXH_BROWSER_BOOTSTRAP_PASSWORD: "admin-password-strong", LIXH_BROWSER_RESOURCE_AUDIENCE: "https://resource.example/mcp", LIXH_BROWSER_OAUTH_ISSUER: `http://127.0.0.1:${gatewayPort}`, LIXH_BROWSER_OAUTH_CIMD_ALLOWED_HOSTS: "chatgpt.com" },
       stdio: ["ignore", "pipe", "pipe"]
     });
     child.diagnosticOutput = "";
@@ -82,6 +82,8 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   assert.equal(serverMetadata.issuer, base);
   assert.equal(serverMetadata.authorization_endpoint, base + "/oauth/authorize");
   assert.deepEqual(serverMetadata.code_challenge_methods_supported, ["S256"]);
+  assert.equal(serverMetadata.authorization_response_iss_parameter_supported, false);
+  assert.equal(serverMetadata.client_id_metadata_document_supported, true);
   assert.deepEqual(serverMetadata.grant_types_supported, ["authorization_code", "refresh_token"]);
   assert.ok(serverMetadata.scopes_supported.includes("offline_access"));
   const resourceMetadataResponse = await fetch(base + "/.well-known/oauth-protected-resource/mcp");

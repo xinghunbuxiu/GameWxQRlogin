@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { isSupportedOAuthScope } from "./oauth-scopes.mjs";
+import { isSupportedOAuthScope, oauthScopes } from "./oauth-scopes.mjs";
 
 function digest(value) {
   return createHash("sha256").update(value, "utf8").digest();
@@ -80,6 +80,62 @@ export function createOAuthClientStore(pool) {
         );
         await client.query("COMMIT");
         return { client: inserted.rows[0], clientSecret: secret };
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+
+    async registerCimdClient(metadata, resourceAudience) {
+      if (typeof metadata?.clientId !== "string" || metadata.clientId.length > 2048) {
+        throw new Error("Invalid CIMD client identifier");
+      }
+      const value = normalizeInput({
+        clientName: metadata.clientName,
+        clientType: "public",
+        redirectUris: metadata.redirectUris,
+        allowedScopes: oauthScopes,
+        allowedResources: [resourceAudience]
+      });
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const inserted = await client.query(
+          `INSERT INTO oauth_clients
+            (id, client_name, client_type, redirect_uris, grant_types, response_types,
+             token_endpoint_auth_method, allowed_scopes, allowed_resources, client_secret_hash)
+           VALUES ($1, $2, 'public', $3::jsonb, ARRAY['authorization_code','refresh_token'],
+             ARRAY['code'], 'none', $4, $5, NULL)
+           ON CONFLICT (id) DO NOTHING
+           RETURNING id, client_name, client_type, redirect_uris, allowed_scopes,
+             allowed_resources, token_endpoint_auth_method, status, created_at`,
+          [metadata.clientId, value.name, JSON.stringify(value.redirectUris), value.allowedScopes, value.allowedResources]
+        );
+        let record = inserted.rows[0];
+        if (!record) {
+          const existing = await client.query(
+            `SELECT id, client_name, client_type, redirect_uris, allowed_scopes,
+                    allowed_resources, token_endpoint_auth_method, status, created_at
+             FROM oauth_clients WHERE id = $1 FOR UPDATE`,
+            [metadata.clientId]
+          );
+          record = existing.rows[0];
+          const same = record && record.status === "active" && record.client_type === "public"
+            && record.token_endpoint_auth_method === "none" && record.client_name === value.name
+            && JSON.stringify(record.redirect_uris) === JSON.stringify(value.redirectUris)
+            && JSON.stringify(record.allowed_scopes) === JSON.stringify(value.allowedScopes)
+            && JSON.stringify(record.allowed_resources) === JSON.stringify(value.allowedResources);
+          if (!same) throw new Error("CIMD client conflicts with an existing OAuth Client");
+        } else {
+          await client.query(
+            "INSERT INTO security_audit_events (client_id, event_type, subject_type, subject_id, outcome, metadata) VALUES ($1, 'oauth.client.cimd_registered', 'oauth_client', $1, 'success', $2::jsonb)",
+            [metadata.clientId, JSON.stringify({ registration_method: "cimd", metadata_document_uri: metadata.clientId })]
+          );
+        }
+        await client.query("COMMIT");
+        return record;
       } catch (error) {
         await client.query("ROLLBACK");
         throw error;
