@@ -175,3 +175,27 @@ test("allows anonymous tool discovery and returns the OAuth challenge from tool 
     await server.close();
   }
 });
+
+test("returns the required scope in the challenge when Gateway rejects a caller token", async () => {
+  const gateway = {
+    async validateToken() {
+      const error = new Error("invalid token");
+      error.status = 401;
+      throw error;
+    },
+    async request() {
+      throw new Error("Gateway browser operation must not run for an invalid token");
+    }
+  };
+  const { client, server } = await connectedClient(gateway, "A".repeat(43));
+  try {
+    const result = await client.callTool({ name: "lixh_browser_list_sessions", arguments: {} });
+    assert.equal(result.isError, true);
+    const challenge = result._meta["mcp/www_authenticate"][0];
+    assert.match(challenge, /scope="browser.sessions.read"/);
+    assert.match(challenge, /error="invalid_token"/);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});

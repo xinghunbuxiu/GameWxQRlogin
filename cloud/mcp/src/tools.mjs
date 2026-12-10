@@ -40,8 +40,8 @@ function register(server, name, description, inputSchema, requiredScope, invoke,
       if (result?.kind === "image") return { content: [{ type: "image", data: result.data.toString("base64"), mimeType: result.mimeType }] };
       return textResult(result?.data ?? result);
     } catch (error) {
-      if (error?.status === 401) return authError(authChallenge, "invalid_token", "Connect or reauthorize your Lixh Browser account.");
-      if (error?.status === 403 && error?.oauthError === "insufficient_scope") return authError(authChallenge, "insufficient_scope", "The linked account has not granted the required browser permission.");
+      if (error?.status === 401) return authError(authChallenge, "invalid_token", "Connect or reauthorize your Lixh Browser account.", requiredScope);
+      if (error?.status === 403 && error?.oauthError === "insufficient_scope") return authError(authChallenge, "insufficient_scope", "The linked account has not granted the required browser permission.", requiredScope);
       return { ...textResult({ error: error instanceof Error ? error.message : "Browser operation failed" }), isError: true };
     }
   });
