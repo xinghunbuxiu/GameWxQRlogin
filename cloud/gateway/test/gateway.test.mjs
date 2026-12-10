@@ -26,6 +26,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   const workerPort = await freePort();
   const gatewayPort = await freePort();
   const workerSessions = new Set();
+  let workerSessionSequence = 0;
   const worker = createServer(async (req, res) => {
     assert.equal(req.headers.authorization, "Bearer worker-secret");
     const url = new URL(req.url, "http://worker");
@@ -36,7 +37,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
     }
     if (req.method === "POST" && url.pathname === "/v1/sessions") {
       const body = await new Promise(resolve => { let s = ""; req.on("data", c => s += c); req.on("end", () => resolve(JSON.parse(s))); });
-      const sessionId = "123e4567-e89b-42d3-a456-426614174000";
+      const sessionId = "123e4567-e89b-42d3-a456-" + String(426614174000 + workerSessionSequence++).padStart(12, "0");
       workerSessions.add(sessionId);
       res.writeHead(201).end(JSON.stringify({ session: { sessionId, profile: body.profile, createdAt: "2026-01-01T00:00:00.000Z" } }));
       return;
@@ -394,15 +395,19 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
 
   const created = await fetch(base + "/api/lixh-browser/sessions", { method: "POST", headers, body: JSON.stringify({ profile: "android" }) });
   assert.equal(created.status, 201);
-  assert.equal((await created.json()).session.profile, "android");
+  const consoleCreatedSession = (await created.json()).session;
+  assert.equal(consoleCreatedSession.profile, "android");
+  const consoleSessionId = consoleCreatedSession.sessionId;
   const oauthOwnedSessions = await fetch(base + "/api/lixh-browser/sessions", { headers: rotatedHeaders });
-  assert.equal((await oauthOwnedSessions.json()).sessions.length, 1, "OAuth subject must resolve to the same durable user ownership");
-  const oauthControlAction = await fetch(base + "/api/lixh-browser/sessions/123e4567-e89b-42d3-a456-426614174000/actions", {
+  const oauthOwnedSessionData = (await oauthOwnedSessions.json()).sessions;
+  assert.equal(oauthOwnedSessionData.length, 2, "OAuth and Console-created sessions must share the same durable user ownership");
+  assert.ok(oauthOwnedSessionData.some(session => session.sessionId === consoleSessionId));
+  const oauthControlAction = await fetch(base + "/api/lixh-browser/sessions/" + consoleSessionId + "/actions", {
     method: "POST", headers: { ...rotatedHeaders, "content-type": "application/json" },
     body: JSON.stringify({ action: "click", selector: "#button" })
   });
   assert.equal(oauthControlAction.status, 200, "server-to-server bearer requests must not require a browser Origin header");
-  const missingCloseScope = await fetch(base + "/api/lixh-browser/sessions/123e4567-e89b-42d3-a456-426614174000/close", {
+  const missingCloseScope = await fetch(base + "/api/lixh-browser/sessions/" + consoleSessionId + "/close", {
     method: "POST", headers: rotatedHeaders
   });
   assert.equal(missingCloseScope.status, 403);
