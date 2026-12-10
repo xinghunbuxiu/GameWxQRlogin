@@ -34,6 +34,8 @@ test("publishes the browser tool contract through MCP", async () => {
     assert.ok(names.includes("lixh_browser_create_session"));
     assert.ok(names.includes("lixh_browser_perform_action"));
     assert.ok(names.includes("lixh_browser_screenshot"));
+    const listTool = result.tools.find(tool => tool.name === "lixh_browser_list_sessions");
+    assert.deepEqual(listTool._meta.securitySchemes, [{ type: "oauth2", scopes: ["browser.sessions.read"] }]);
   } finally {
     await client.close();
     await server.close();

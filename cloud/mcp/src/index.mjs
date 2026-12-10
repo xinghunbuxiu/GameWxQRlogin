@@ -63,7 +63,7 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(config.port, config.host, () => {
-  process.stdout.write(`Lixh Browser MCP Server listening on ${config.host}:${config.port}/mcp\\n`);
+  process.stdout.write(`Lixh Browser MCP Server listening on ${config.host}:${config.port}/mcp\n`);
 });
 
 async function shutdown() {
@@ -74,10 +74,10 @@ async function shutdown() {
   });
 }
 process.once("SIGINT", () => { void shutdown().catch(error => {
-  process.stderr.write(`MCP shutdown failed: ${error instanceof Error ? error.message : "unknown error"}\\n`);
+  process.stderr.write(`MCP shutdown failed: ${error instanceof Error ? error.message : "unknown error"}\n`);
   process.exitCode = 1;
 }); });
 process.once("SIGTERM", () => { void shutdown().catch(error => {
-  process.stderr.write(`MCP shutdown failed: ${error instanceof Error ? error.message : "unknown error"}\\n`);
+  process.stderr.write(`MCP shutdown failed: ${error instanceof Error ? error.message : "unknown error"}\n`);
   process.exitCode = 1;
 }); });
