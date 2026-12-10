@@ -83,6 +83,7 @@ jobs:
       LIXH_BROWSER_BOOTSTRAP_PASSWORD: ci-bootstrap-password-not-for-production
       LIXH_BROWSER_RESOURCE_AUDIENCE: https://browser.example.com/mcp
       LIXH_BROWSER_OAUTH_ISSUER: https://browser.example.com
+      LIXH_BROWSER_OAUTH_CIMD_ALLOWED_HOSTS: chatgpt.com
     steps:
       - uses: actions/checkout@v7
       - name: Build and start isolated Docker stack
@@ -138,12 +139,14 @@ jobs:
           if (!mcpReady) throw new Error("MCP adapter did not become ready");
 
           const mcpEndpoint = "http://mcp:4320/mcp";
+          let mcpSessionId;
           const mcpRpc = async (id, method, params, token) => {
             const headers = {
               "content-type": "application/json",
               accept: "application/json, text/event-stream"
             };
             if (method !== "initialize") headers["MCP-Protocol-Version"] = "2025-11-25";
+            if (mcpSessionId) headers["Mcp-Session-Id"] = mcpSessionId;
             if (token) headers.authorization = "Bearer " + token;
             const response = await fetch(mcpEndpoint, {
               method: "POST",
@@ -161,7 +164,18 @@ jobs:
             clientInfo: { name: "lixh-deployment-smoke", version: "1.0.0" }
           });
           if (!initialized.payload.result?.serverInfo) throw new Error("MCP initialization did not return server metadata");
-          const mcpSessionId = initialized.response.headers.get("mcp-session-id");
+          mcpSessionId = initialized.response.headers.get("mcp-session-id");
+          const initializedNotification = await fetch(mcpEndpoint, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              accept: "application/json, text/event-stream",
+              "MCP-Protocol-Version": "2025-11-25",
+              ...(mcpSessionId ? { "Mcp-Session-Id": mcpSessionId } : {})
+            },
+            body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })
+          });
+          if (!initializedNotification.ok) throw new Error("MCP initialized notification failed with HTTP " + initializedNotification.status);
           const listRequest = await mcpRpc(2, "tools/list", {}, undefined);
           const listedTools = listRequest.payload.result?.tools;
           if (!Array.isArray(listedTools) || listedTools.length !== 13) {
