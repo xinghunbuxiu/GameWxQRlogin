@@ -163,7 +163,16 @@ jobs:
               body: JSON.stringify({ jsonrpc: "2.0", id, method, params })
             });
             if (!response.ok) throw new Error("MCP " + method + " failed with HTTP " + response.status);
-            const payload = await response.json();
+            const contentType = response.headers.get("content-type") ?? "";
+            let payload;
+            if (contentType.includes("text/event-stream")) {
+              const eventStream = await response.text();
+              const dataLine = eventStream.split(/\\r?\\n/).find(line => line.startsWith("data:"));
+              if (!dataLine) throw new Error("MCP " + method + " returned an empty event stream");
+              payload = JSON.parse(dataLine.slice(5).trim());
+            } else {
+              payload = await response.json();
+            }
             if (payload.error) throw new Error("MCP " + method + " returned " + JSON.stringify(payload.error));
             return { response, payload };
           };
