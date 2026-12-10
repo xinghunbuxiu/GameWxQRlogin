@@ -412,6 +412,10 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   });
   assert.equal(missingCloseScope.status, 403);
   assert.equal((await missingCloseScope.json()).error, "insufficient_scope");
+  const consoleSessionClosed = await fetch(base + "/api/lixh-browser/sessions/" + consoleSessionId + "/close", {
+    method: "POST", headers
+  });
+  assert.equal(consoleSessionClosed.status, 200, "the Console owner must be able to close its own MCP-adjacent session");
   const refreshReplay = await exchange({
     grant_type: "refresh_token", client_id: oauthClient.id,
     refresh_token: initialTokens.refresh_token, resource: "https://resource.example/mcp"
@@ -477,7 +481,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   const missingTab = await fetch(tabsUrl + "/423e4567-e89b-42d3-a456-426614174000/activate", { method: "POST", headers });
   assert.equal(missingTab.status, 404);
   const ownershipAfterMissingTab = await fetch(base + "/api/lixh-browser/sessions", { headers });
-  assert.equal((await ownershipAfterMissingTab.json()).sessions.length, 2, "a missing tab must not revoke either owned browser session");
+  assert.equal((await ownershipAfterMissingTab.json()).sessions.length, 1, "a missing tab must not revoke the remaining owned browser session");
   const tabClosed = await fetch(tabsUrl + "/" + tabId + "/close", { method: "POST", headers });
   assert.equal(tabClosed.status, 200);
   const missingTabs = await fetch(base + "/api/lixh-browser/sessions/423e4567-e89b-42d3-a456-426614174000/tabs", { headers });
