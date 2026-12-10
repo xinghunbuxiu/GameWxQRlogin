@@ -6,6 +6,17 @@ type ActionType = "click" | "fill" | "type" | "scroll" | "wait" | "select" | "pr
 type TabItem = { tabId: string; url: string; title: string; active: boolean };
 type EventItem = { sequence?: number; occurredAt?: string; type?: string; action?: string; outcome?: string; url?: string; durationMs?: number };
 const API = "/api/lixh-browser";
+function authorizationReturnTarget(): string | null {
+  const value = new URLSearchParams(window.location.search).get("return_to");
+  if (!value) return null;
+  try {
+    const target = new URL(value, window.location.origin);
+    if (target.origin !== window.location.origin || target.pathname !== "/oauth/authorize") return null;
+    return target.pathname + target.search;
+  } catch {
+    return null;
+  }
+}
 async function request(path: string, init?: RequestInit) {
   const target = path.startsWith("/auth/") ? "/api" + path : API + path;
   const response = await fetch(target, { credentials: "same-origin", ...init, headers: { "content-type": "application/json", ...init?.headers } });
@@ -15,7 +26,9 @@ async function request(path: string, init?: RequestInit) {
 }
 export default function App() {
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
+  const [username, setUsername] = useState("admin");
   const [password, setPassword] = useState("");
+  const [authorizationReturnTo] = useState(authorizationReturnTarget);
   const [profile, setProfile] = useState<Profile>("android");
   const [address, setAddress] = useState("https://example.com/");
   const [sessionId, setSessionId] = useState("");
@@ -46,7 +59,7 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [sessionId]);
   useEffect(() => { fetch("/api/auth/me", { credentials: "same-origin" }).then(r => r.json()).then(async d => { setAuthenticated(!!d.authenticated); if (d.authenticated) { const r = await request("/sessions"); const first = r.sessions?.[0]; if (first) { setSessionId(first.sessionId); setProfile(first.profile); } } }).catch(() => setAuthenticated(false)); }, []);
-  async function login(e: FormEvent) { e.preventDefault(); await run(async () => { await request("/auth/login", { method: "POST", body: JSON.stringify({ password }) }); setPassword(""); setAuthenticated(true); setNotice("登录成功"); }); }
+  async function login(e: FormEvent) { e.preventDefault(); await run(async () => { await request("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }); setPassword(""); if (authorizationReturnTo) { window.location.replace(authorizationReturnTo); return; } setAuthenticated(true); setNotice("登录成功"); }); }
   async function logout() { await run(async () => { await request("/auth/logout", { method: "POST" }); setAuthenticated(false); setSessionId(""); setEvents([]); setTabs([]); }); }
   async function run(task: () => Promise<void>) { setBusy(true); setNotice(""); try { await task(); } catch (e) { setNotice(e instanceof Error ? e.message : "操作失败"); } finally { setBusy(false); } }
   async function createSession() { await run(async () => { const r = await request("/sessions", { method: "POST", body: JSON.stringify({ profile }) }); setSessionId(r.session?.sessionId || ""); setCurrentUrl(""); setEvents([]); setNotice("会话已创建"); }); }
@@ -68,7 +81,7 @@ export default function App() {
   async function executeAction(e: FormEvent) { e.preventDefault(); if (!sessionId) return; await run(async () => { const needsValue = ["fill", "type", "select", "press"].includes(actionType); const coordinate = actionType === "click_at" || actionType === "drag"; const wheel = actionType === "wheel"; await request(`/sessions/${sessionId}/actions`, { method: "POST", body: JSON.stringify({ type: actionType, ...(wheel ? { deltaX: Number(wheelDeltaX), deltaY: Number(wheelDeltaY) } : coordinate ? { x: Number(coordX), y: Number(coordY), ...(actionType === "drag" ? { toX: Number(coordEndX), toY: Number(coordEndY) } : {}) } : { selector }), ...(needsValue ? { value: actionValue } : {}) }) }); await refreshEvents(); setNotice("操作已提交"); }); }
   async function closeSession() { if (!sessionId) return; await run(async () => { await request(`/sessions/${sessionId}/close`, { method: "POST" }); setSessionId(""); setCurrentUrl(""); setEvents([]); setTabs([]); setNotice("会话已关闭"); }); }
   if (authenticated === null) return <main className="shell"><div className="auth-loading">正在验证登录状态…</div></main>;
-  if (!authenticated) return <main className="shell auth-shell"><form className="login-card" onSubmit={login}><div className="brand-mark">L</div><div className="eyebrow">LIXH BROWSER CLOUD</div><h1>登录控制台</h1><p>使用管理员凭据访问云端浏览器。</p><label>管理员密码<input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required /></label><button className="primary" disabled={busy || !password}>登录</button>{notice && <div className="auth-error">{notice}</div>}</form></main>;
+  if (!authenticated) return <main className="shell auth-shell"><form className="login-card" onSubmit={login}><div className="brand-mark">L</div><div className="eyebrow">LIXH BROWSER CLOUD</div><h1>登录控制台</h1><p>使用账户凭据访问云端浏览器。</p><label>用户名<input type="text" value={username} onChange={e => setUsername(e.target.value)} autoComplete="username" required /></label><label>密码<input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required /></label><button className="primary" disabled={busy || !password}>登录</button>{notice && <div className="auth-error">{notice}</div>}</form></main>;
   return <main className="shell">
     <header className="topbar"><a className="brand"><span className="brand-mark">L</span><span>Lixh Browser <small>CLOUD BROWSER</small></span></a><div className="top-status"><span className="status-dot"/>{sessionId ? "会话已建立" : "等待连接"}<span className="divider"/> <ShieldCheck size={15}/> 安全网关 <button className="logout-button" onClick={logout} disabled={busy}>退出</button></div></header>
     <section className="workspace">

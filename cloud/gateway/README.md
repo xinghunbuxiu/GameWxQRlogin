@@ -34,7 +34,7 @@ The first Gateway startup against an empty database creates the administrator wi
 
 ## OAuth endpoints implemented
 
-- `GET /oauth/authorize`: Authorization Code request validation and user Consent page.
+- `GET /oauth/authorize`: Authorization Code request validation and user Consent page. If no Gateway login session exists, redirects to the Console login page with a same-origin, path-validated return target so the user can authenticate before approving Consent.
 - `POST /oauth/authorize/consent`: consumes a user-bound, single-use pending authorization request and issues an authorization code only on approval.
 - `POST /oauth/token`: Authorization Code + PKCE S256 exchange and Refresh Token rotation. Clients request `offline_access` to receive a Refresh Token; the scope is advertised in Authorization Server metadata and does not grant browser API access.
 - `POST /oauth/revoke`: Access Token or Refresh Token revocation.

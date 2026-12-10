@@ -358,6 +358,15 @@ const server = createServer(async (req, res) => {
     await authStore.revokeSession(cookieToken(req));
     return json(res, 200, { authenticated: false }, { "set-cookie": cookieHeader("", 0) });
   }
+  if (!user && req.method === "GET" && url.pathname === "/oauth/authorize") {
+    const returnTo = url.pathname + url.search;
+    res.writeHead(302, {
+      location: "/?return_to=" + encodeURIComponent(returnTo),
+      "cache-control": "no-store",
+      "referrer-policy": "no-referrer"
+    });
+    return res.end();
+  }
   if (!user) return json(res, 401, { error: "authentication required" });
   if (req.method === "GET" && url.pathname === "/oauth/authorize") {
     try {

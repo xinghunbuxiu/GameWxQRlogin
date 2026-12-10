@@ -90,6 +90,13 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   assert.equal(resourceMetadata.resource, "https://resource.example/mcp");
   assert.deepEqual(resourceMetadata.authorization_servers, [base]);
   const origin = base;
+  const authorizationRequest = "/oauth/authorize?client_id=lixh_test_client&response_type=code";
+  const unauthenticatedAuthorization = await fetch(base + authorizationRequest, { redirect: "manual" });
+  assert.equal(unauthenticatedAuthorization.status, 302);
+  const loginRedirect = new URL(unauthenticatedAuthorization.headers.get("location"), base);
+  assert.equal(loginRedirect.pathname, "/");
+  assert.equal(loginRedirect.searchParams.get("return_to"), authorizationRequest);
+  assert.equal(unauthenticatedAuthorization.headers.get("cache-control"), "no-store");
   const wrongSchemeLogin = await fetch(base + "/api/auth/login", { method: "POST", headers: { origin: base.replace("http://", "https://"), "content-type": "application/json" }, body: JSON.stringify({ password: "admin-password-strong" }) });
   assert.equal(wrongSchemeLogin.status, 403, "same host with a different origin scheme must be rejected");
   const unauth = await fetch(base + "/api/lixh-browser/sessions");

@@ -28,7 +28,7 @@ The initial delegated-user grant is Authorization Code with PKCE S256. Dynamic C
 - Exact Redirect URI matching. Wildcard redirects, remote HTTP redirects, URI credentials and fragments are rejected.
 - Public Clients use `token_endpoint_auth_method=none`; Confidential Clients use `client_secret_basic`. A generated Confidential Client secret is returned once; only its SHA-256 hash is stored.
 - Authorization endpoint validates response type `code`, state, PKCE S256, registered scopes and exact resource audience.
-- User authentication and explicit Consent before code issuance.
+- User authentication and explicit Consent before code issuance. An unauthenticated authorization request redirects to the Console login page and returns only to the same-origin `/oauth/authorize` path after successful login.
 - Pending authorization requests use a random opaque identifier; only its SHA-256 hash is stored. The request is bound to the authenticated user, expires after 10 minutes and can be consumed once. The Consent POST cannot replace the original redirect URI, state, scopes, resource or PKCE challenge.
 - Authorization codes are random, single-use, expire after 5 minutes and are stored only as SHA-256 hashes.
 - Token endpoint validates Client authentication, Redirect URI, PKCE verifier, expiry, active user/client, resource audience and one-time code consumption in a database transaction.
