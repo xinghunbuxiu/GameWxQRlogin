@@ -18,7 +18,7 @@ test("serves tools over real Streamable HTTP using the official MCP client", asy
     const authorization = requestInfo.headers.get("authorization") ?? "";
     const token = authorization.replace(/^Bearer /i, "");
     return createMcpServer({ gateway, accessToken: token });
-  }, { responseMode: "json" });
+  }, { responseMode: "auto" });
 
   const transport = new StreamableHTTPClientTransport(new URL("http://mcp.test/mcp"), {
     requestInit: { headers: { authorization: `Bearer ${accessToken}` } },
