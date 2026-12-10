@@ -74,7 +74,7 @@ Grant-maintenance scope:
 
 Artifact scopes are not registered until corresponding Gateway APIs exist.
 
-The Gateway validates token expiry, revocation, active user/client, exact resource audience and route-specific scopes on every OAuth-protected browser API request. The MCP Server validates the token before protocol handling and forwards the original Bearer Token to the Gateway for every browser operation; it never substitutes a shared Worker credential or caller-supplied user ID.
+The Gateway validates token expiry, revocation, active user/client, exact resource audience and route-specific scopes on every OAuth-protected browser API request. The MCP Server permits anonymous tool discovery, validates the caller token inside each protected tool invocation, returns the tool-level OAuth challenge when needed and forwards the original Bearer Token to the Gateway for every browser operation; it never substitutes a shared Worker credential or caller-supplied user ID.
 
 A token is valid only when the user and Client are active, the token is unexpired and not revoked, the resource audience matches exactly, and every required scope is present.
 
