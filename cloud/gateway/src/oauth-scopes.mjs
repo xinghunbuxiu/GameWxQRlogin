@@ -1,4 +1,5 @@
 export const oauthScope = Object.freeze({
+  offlineAccess: "offline_access",
   sessionsRead: "browser.sessions.read",
   sessionsCreate: "browser.sessions.create",
   sessionsControl: "browser.sessions.control",

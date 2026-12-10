@@ -83,6 +83,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   assert.equal(serverMetadata.authorization_endpoint, base + "/oauth/authorize");
   assert.deepEqual(serverMetadata.code_challenge_methods_supported, ["S256"]);
   assert.deepEqual(serverMetadata.grant_types_supported, ["authorization_code", "refresh_token"]);
+  assert.ok(serverMetadata.scopes_supported.includes("offline_access"));
   const resourceMetadataResponse = await fetch(base + "/.well-known/oauth-protected-resource/mcp");
   assert.equal(resourceMetadataResponse.status, 200);
   const resourceMetadata = await resourceMetadataResponse.json();
@@ -106,7 +107,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
       clientName: "Integration MCP Client",
       clientType: "public",
       redirectUris: ["https://client.example/callback"],
-      allowedScopes: ["browser.sessions.read", "browser.sessions.create", "browser.sessions.control"],
+      allowedScopes: ["offline_access", "browser.sessions.read", "browser.sessions.create", "browser.sessions.control"],
       allowedResources: ["https://resource.example/mcp"]
     })
   });
@@ -147,7 +148,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
     response_type: "code",
     client_id: oauthClient.id,
     redirect_uri: "https://client.example/callback",
-    scope: "browser.sessions.read browser.sessions.create browser.sessions.control",
+    scope: "offline_access browser.sessions.read browser.sessions.create browser.sessions.control",
     state: "integration-state-value-123456",
     code_challenge: codeChallenge,
     code_challenge_method: "S256",

@@ -32,14 +32,14 @@ The initial delegated-user grant is Authorization Code with PKCE S256. Dynamic C
 - Pending authorization requests use a random opaque identifier; only its SHA-256 hash is stored. The request is bound to the authenticated user, expires after 10 minutes and can be consumed once. The Consent POST cannot replace the original redirect URI, state, scopes, resource or PKCE challenge.
 - Authorization codes are random, single-use, expire after 5 minutes and are stored only as SHA-256 hashes.
 - Token endpoint validates Client authentication, Redirect URI, PKCE verifier, expiry, active user/client, resource audience and one-time code consumption in a database transaction.
-- Opaque Access Tokens expire after 15 minutes; Refresh Tokens expire after 30 days. Only token hashes are persisted.
+- Opaque Access Tokens expire after 15 minutes; Refresh Tokens expire after 30 days. Only token hashes are persisted. A Refresh Token is issued only when the authorization grant includes `offline_access`.
 - Refresh Tokens rotate on every successful use. Reuse of a consumed token revokes the associated refresh-token family and its Access Tokens.
 - Token revocation endpoint supports Access Token and Refresh Token revocation.
 - The token repository can validate token expiry, revocation, active user/client, exact audience and required scopes.
 
 ### Implemented
 
-- OAuth Authorization Server metadata at `/.well-known/oauth-authorization-server`.
+- OAuth Authorization Server metadata at `/.well-known/oauth-authorization-server`, advertising the `offline_access` scope required by clients that need refresh-token renewal.
 - Path-specific Protected Resource metadata at `/.well-known/oauth-protected-resource/{resource-path}`.
 - Gateway token validation endpoint `GET /api/oauth/validate`, bound to the configured resource audience.
 - Independent MCP SDK v2 adapter using the 2026-07-28 protocol and stateless Streamable HTTP request handling.
@@ -56,12 +56,17 @@ Do not claim full external OAuth 2.1 / MCP interoperability until the remaining 
 
 ## 4. Resource and scope model
 
-The MCP Server is the intended protected resource. Tokens are bound to an exact resource audience, not merely to a Client ID. Initial scope vocabulary:
+The MCP Server is the intended protected resource. Tokens are bound to an exact resource audience, not merely to a Client ID. Browser API scopes:
 
 - `browser.sessions.read`
 - `browser.sessions.create`
 - `browser.sessions.control`
 - `browser.sessions.close`
+
+Grant-maintenance scope:
+
+- `offline_access` — explicitly requests a refresh token and does not grant access to a browser API route.
+
 Artifact scopes are not registered until corresponding Gateway APIs exist.
 
 The Gateway validates token expiry, revocation, active user/client, exact resource audience and route-specific scopes on every OAuth-protected browser API request. The MCP Server validates the token before protocol handling and forwards the original Bearer Token to the Gateway for every browser operation; it never substitutes a shared Worker credential or caller-supplied user ID.

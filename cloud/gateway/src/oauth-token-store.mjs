@@ -25,24 +25,26 @@ function invalidGrant() {
 
 async function insertTokenPair(connection, grant, familyId) {
   const accessToken = newOpaqueToken();
-  const refreshToken = newOpaqueToken();
+  const refreshToken = grant.scopes.includes("offline_access") ? newOpaqueToken() : null;
   await connection.query(
     `INSERT INTO oauth_access_tokens
       (token_hash, family_id, client_id, user_id, scopes, resource, expires_at)
      VALUES ($1, $2, $3, $4, $5, $6, now() + ($7 * interval '1 second'))`,
     [digest(accessToken), familyId, grant.client_id, grant.user_id, grant.scopes, grant.resource, accessTokenLifetimeSeconds]
   );
-  await connection.query(
-    `INSERT INTO oauth_refresh_tokens
-      (token_hash, family_id, client_id, user_id, scopes, resource, expires_at)
-     VALUES ($1, $2, $3, $4, $5, $6, now() + ($7 * interval '1 second'))`,
-    [digest(refreshToken), familyId, grant.client_id, grant.user_id, grant.scopes, grant.resource, refreshTokenLifetimeSeconds]
-  );
+  if (refreshToken) {
+    await connection.query(
+      `INSERT INTO oauth_refresh_tokens
+        (token_hash, family_id, client_id, user_id, scopes, resource, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, now() + ($7 * interval '1 second'))`,
+      [digest(refreshToken), familyId, grant.client_id, grant.user_id, grant.scopes, grant.resource, refreshTokenLifetimeSeconds]
+    );
+  }
   return {
     access_token: accessToken,
     token_type: "Bearer",
     expires_in: accessTokenLifetimeSeconds,
-    refresh_token: refreshToken,
+    ...(refreshToken ? { refresh_token: refreshToken } : {}),
     scope: grant.scopes.join(" "),
     resource: grant.resource
   };
