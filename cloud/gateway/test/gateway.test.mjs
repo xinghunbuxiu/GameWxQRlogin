@@ -108,6 +108,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   const login = await fetch(base + "/api/auth/login", { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ password: "admin-password-strong" }) });
   assert.equal(login.status, 200);
   assert.match(login.headers.get("set-cookie"), /^lixh_browser_console=/);
+  assert.match(login.headers.get("set-cookie"), /SameSite=Lax/);
   const cookie = login.headers.get("set-cookie").split(";")[0];
   const headers = { cookie, origin, "content-type": "application/json" };
   const registeredClient = await fetch(base + "/api/admin/oauth-clients", {

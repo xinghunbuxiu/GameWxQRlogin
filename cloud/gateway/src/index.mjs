@@ -35,7 +35,7 @@ function json(res, status, body, headers = {}) {
   res.end(JSON.stringify(body));
 }
 function cookieHeader(value, maxAge) {
-  return `${cookieName}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secureCookie ? "; Secure" : ""}`;
+  return `${cookieName}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secureCookie ? "; Secure" : ""}`;
 }
 function cookieToken(req) {
   return req.headers.cookie?.split(";").map(value => value.trim())
