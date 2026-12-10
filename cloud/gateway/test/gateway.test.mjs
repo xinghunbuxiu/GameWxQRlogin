@@ -477,7 +477,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   const missingTab = await fetch(tabsUrl + "/423e4567-e89b-42d3-a456-426614174000/activate", { method: "POST", headers });
   assert.equal(missingTab.status, 404);
   const ownershipAfterMissingTab = await fetch(base + "/api/lixh-browser/sessions", { headers });
-  assert.equal((await ownershipAfterMissingTab.json()).sessions.length, 1, "a missing tab must not revoke its parent session ownership");
+  assert.equal((await ownershipAfterMissingTab.json()).sessions.length, 2, "a missing tab must not revoke either owned browser session");
   const tabClosed = await fetch(tabsUrl + "/" + tabId + "/close", { method: "POST", headers });
   assert.equal(tabClosed.status, 200);
   const missingTabs = await fetch(base + "/api/lixh-browser/sessions/423e4567-e89b-42d3-a456-426614174000/tabs", { headers });
