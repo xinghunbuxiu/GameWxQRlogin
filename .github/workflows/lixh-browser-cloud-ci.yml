@@ -167,7 +167,7 @@ jobs:
             let payload;
             if (contentType.includes("text/event-stream")) {
               const eventStream = await response.text();
-              const dataLine = eventStream.split(/\\r?\\n/).find(line => line.startsWith("data:"));
+              const dataLine = eventStream.split(/\r?\n/).find(line => line.startsWith("data:"));
               if (!dataLine) throw new Error("MCP " + method + " returned an empty event stream");
               payload = JSON.parse(dataLine.slice(5).trim());
             } else {
