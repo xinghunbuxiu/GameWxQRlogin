@@ -127,6 +127,15 @@ jobs:
           }
           if (!gatewayReady) throw new Error("Gateway did not become ready after PostgreSQL migrations");
 
+          const authorizationMetadataResponse = await fetch("http://gateway:4319/.well-known/oauth-authorization-server");
+          const authorizationMetadata = await authorizationMetadataResponse.json();
+          if (!authorizationMetadataResponse.ok ||
+              authorizationMetadata.client_id_metadata_document_supported !== true ||
+              authorizationMetadata.authorization_response_iss_parameter_supported !== false ||
+              !authorizationMetadata.scopes_supported?.includes("offline_access")) {
+            throw new Error("Gateway OAuth metadata did not expose the configured ChatGPT CIMD and offline-access profile");
+          }
+
           let mcpReady = false;
           for (let attempt = 0; attempt < 30; attempt++) {
             try {
