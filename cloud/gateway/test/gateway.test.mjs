@@ -56,7 +56,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   const launchGateway = () => {
     const child = spawn(process.execPath, ["src/index.mjs"], {
       cwd: new URL("..", import.meta.url),
-      env: { ...process.env, LIXH_BROWSER_GATEWAY_PORT: String(gatewayPort), LIXH_BROWSER_WORKER_URL: `http://127.0.0.1:${workerPort}`, LIXH_BROWSER_WORKER_TOKEN: "worker-secret", LIXH_BROWSER_BOOTSTRAP_USERNAME: "admin", LIXH_BROWSER_BOOTSTRAP_PASSWORD: "admin-password-strong", LIXH_BROWSER_RESOURCE_AUDIENCE: "https://resource.example/mcp", LIXH_BROWSER_OAUTH_ISSUER: `http://127.0.0.1:${gatewayPort}`, LIXH_BROWSER_OAUTH_CIMD_ALLOWED_HOSTS: "chatgpt.com" },
+      env: { ...process.env, LIXH_BROWSER_GATEWAY_PORT: String(gatewayPort), LIXH_BROWSER_WORKER_URL: `http://127.0.0.1:${workerPort}`, LIXH_BROWSER_WORKER_TOKEN: "worker-secret", LIXH_BROWSER_BOOTSTRAP_USERNAME: "admin", LIXH_BROWSER_BOOTSTRAP_PASSWORD: "admin-password-strong", LIXH_BROWSER_RESOURCE_AUDIENCE: "https://resource.example/mcp", LIXH_BROWSER_OAUTH_ISSUER: "https://resource.example", LIXH_BROWSER_OAUTH_CIMD_ALLOWED_HOSTS: "chatgpt.com" },
       stdio: ["ignore", "pipe", "pipe"]
     });
     child.diagnosticOutput = "";
@@ -65,7 +65,12 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
     return child;
   };
   let gateway = launchGateway();
+  let mcp;
   t.after(async () => {
+    if (mcp && mcp.exitCode === null) {
+      mcp.kill("SIGTERM");
+      await once(mcp, "exit");
+    }
     if (gateway.exitCode === null) {
       gateway.kill("SIGTERM");
       await once(gateway, "exit");
@@ -79,8 +84,8 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   const serverMetadataResponse = await fetch(base + "/.well-known/oauth-authorization-server");
   assert.equal(serverMetadataResponse.status, 200);
   const serverMetadata = await serverMetadataResponse.json();
-  assert.equal(serverMetadata.issuer, base);
-  assert.equal(serverMetadata.authorization_endpoint, base + "/oauth/authorize");
+  assert.equal(serverMetadata.issuer, "https://resource.example");
+  assert.equal(serverMetadata.authorization_endpoint, "https://resource.example/oauth/authorize");
   assert.deepEqual(serverMetadata.code_challenge_methods_supported, ["S256"]);
   assert.equal(serverMetadata.authorization_response_iss_parameter_supported, false);
   assert.equal(serverMetadata.client_id_metadata_document_supported, true);
@@ -90,7 +95,7 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   assert.equal(resourceMetadataResponse.status, 200);
   const resourceMetadata = await resourceMetadataResponse.json();
   assert.equal(resourceMetadata.resource, "https://resource.example/mcp");
-  assert.deepEqual(resourceMetadata.authorization_servers, [base]);
+  assert.deepEqual(resourceMetadata.authorization_servers, ["https://resource.example"]);
   const origin = base;
   const authorizationRequest = "/oauth/authorize?client_id=lixh_test_client&response_type=code";
   const unauthenticatedAuthorization = await fetch(base + authorizationRequest, { redirect: "manual" });
@@ -254,7 +259,115 @@ test("gateway authenticates users, proxies owned sessions and protects Worker to
   assert.ok(tokenValidationBody.scopes.includes("browser.sessions.read"));
   const oauthSessionList = await fetch(base + "/api/lixh-browser/sessions", { headers: oauthHeaders });
   assert.equal(oauthSessionList.status, 200, "a valid audience-bound token with read scope must authorize Gateway APIs");
+
   assert.deepEqual((await oauthSessionList.json()).sessions, []);
+
+  const mcpPort = await freePort();
+  mcp = spawn(process.execPath, ["src/index.mjs"], {
+    cwd: new URL("../../mcp", import.meta.url),
+    env: {
+      ...process.env,
+      LIXH_BROWSER_MCP_GATEWAY_URL: base,
+      LIXH_BROWSER_MCP_RESOURCE_URI: "https://resource.example/mcp",
+      LIXH_BROWSER_MCP_OAUTH_ISSUER: "https://resource.example",
+      LIXH_BROWSER_MCP_HOST: "127.0.0.1",
+      LIXH_BROWSER_MCP_PORT: String(mcpPort)
+    },
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  mcp.diagnosticOutput = "";
+  mcp.stdout.on("data", chunk => { mcp.diagnosticOutput += chunk.toString(); });
+  mcp.stderr.on("data", chunk => { mcp.diagnosticOutput += chunk.toString(); });
+  const mcpEndpoint = "http://127.0.0.1:" + mcpPort + "/mcp";
+  await waitFor("http://127.0.0.1:" + mcpPort + "/health", mcp);
+
+  let mcpSessionId;
+  const mcpRpc = async (id, method, params, accessToken) => {
+    const mcpHeaders = {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream"
+    };
+    if (method !== "initialize") mcpHeaders["MCP-Protocol-Version"] = "2025-11-25";
+    if (mcpSessionId) mcpHeaders["Mcp-Session-Id"] = mcpSessionId;
+    if (accessToken) mcpHeaders.authorization = "Bearer " + accessToken;
+    const response = await fetch(mcpEndpoint, {
+      method: "POST",
+      headers: mcpHeaders,
+      body: JSON.stringify({ jsonrpc: "2.0", id, method, params })
+    });
+    assert.equal(response.ok, true, "MCP " + method + " HTTP response failed: " + response.status);
+    const contentType = response.headers.get("content-type") || "";
+    let payload;
+    if (contentType.includes("text/event-stream")) {
+      const eventStream = await response.text();
+      const dataLine = eventStream.split(/\r?\n/).find(line => line.startsWith("data:"));
+      assert.ok(dataLine, "MCP " + method + " returned an empty event stream");
+      payload = JSON.parse(dataLine.slice(5).trim());
+    } else {
+      payload = await response.json();
+    }
+    assert.equal(payload.error, undefined, "MCP " + method + " JSON-RPC error: " + JSON.stringify(payload.error));
+    return { response, payload };
+  };
+
+  const mcpInitialized = await mcpRpc(1, "initialize", {
+    protocolVersion: "2025-11-25",
+    capabilities: {},
+    clientInfo: { name: "lixh-gateway-integration", version: "1.0.0" }
+  });
+  assert.ok(mcpInitialized.payload.result?.serverInfo);
+  mcpSessionId = mcpInitialized.response.headers.get("mcp-session-id");
+  const initializedNotification = await fetch(mcpEndpoint, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "MCP-Protocol-Version": "2025-11-25",
+      ...(mcpSessionId ? { "Mcp-Session-Id": mcpSessionId } : {})
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })
+  });
+  assert.equal(initializedNotification.ok, true);
+
+  const discovered = await mcpRpc(2, "tools/list", {});
+  const discoveredTools = discovered.payload.result?.tools;
+  assert.equal(discoveredTools?.length, 13);
+  const readTool = discoveredTools.find(tool => tool.name === "lixh_browser_list_sessions");
+  assert.ok(readTool?._meta?.securitySchemes?.some(scheme =>
+    scheme.type === "oauth2" && scheme.scopes?.includes("browser.sessions.read")));
+
+  const unauthenticatedToolCall = await mcpRpc(3, "tools/call", {
+    name: "lixh_browser_list_sessions",
+    arguments: {}
+  });
+  assert.equal(unauthenticatedToolCall.payload.result?.isError, true);
+  assert.match(unauthenticatedToolCall.payload.result._meta["mcp/www_authenticate"][0], /error="invalid_token"/);
+
+  const createdSessionCall = await mcpRpc(4, "tools/call", {
+    name: "lixh_browser_create_session",
+    arguments: { profile: "android" }
+  }, initialTokens.access_token);
+  assert.equal(createdSessionCall.payload.result?.isError, undefined);
+  const createdSessionData = JSON.parse(createdSessionCall.payload.result.content[0].text);
+  assert.equal(createdSessionData.session.profile, "android");
+  const createdSessionId = createdSessionData.session.sessionId;
+
+  const ownedSessionsCall = await mcpRpc(5, "tools/call", {
+    name: "lixh_browser_list_sessions",
+    arguments: {}
+  }, initialTokens.access_token);
+  const ownedSessions = JSON.parse(ownedSessionsCall.payload.result.content[0].text);
+  assert.ok(ownedSessions.sessions.some(session => session.sessionId === createdSessionId),
+    "MCP must expose only the OAuth user's Gateway-owned browser sessions");
+
+  const invalidTokenCall = await mcpRpc(6, "tools/call", {
+    name: "lixh_browser_list_sessions",
+    arguments: {}
+  }, "A".repeat(43));
+  assert.equal(invalidTokenCall.payload.result?.isError, true);
+  const invalidTokenChallenge = invalidTokenCall.payload.result._meta["mcp/www_authenticate"][0];
+  assert.match(invalidTokenChallenge, /scope="browser.sessions.read"/);
+  assert.match(invalidTokenChallenge, /error="invalid_token"/);
   const codeReplay = await exchange({
     grant_type: "authorization_code", client_id: oauthClient.id, code: authorizationCode,
     redirect_uri: "https://client.example/callback", code_verifier: codeVerifier,
