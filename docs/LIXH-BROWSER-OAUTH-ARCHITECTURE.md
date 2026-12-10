@@ -1,12 +1,12 @@
 # Lixh Browser Identity and OAuth Architecture
 
-Date: 2026-12-09
+Date: 2026-12-10
 
-Status: PostgreSQL identity, administrator-managed OAuth Clients, user-bound Consent, Authorization Code + PKCE S256, token exchange, refresh rotation and revocation are implemented and CI-tested. OAuth discovery metadata, Gateway Bearer Resource Server enforcement and the independent MCP SDK v2 adapter are implemented. Latest HEAD `0caeae8178ff7f849b9b01ecda02990532fdb95e` passed both Push run #296 and PR run #297: all six CI jobs passed; MCP tests 19/19 and Gateway tests 10/10 passed. External MCP client onboarding, broader protocol conformance and independent security review remain open.
+Status: PostgreSQL identity, user-bound Consent, Authorization Code + PKCE S256, `offline_access`-gated refresh-token rotation, Gateway resource/scope enforcement, allowlisted CIMD client identification and the independent MCP SDK v2 adapter are implemented. MCP tools are discoverable without a token and return tool-level OAuth challenges; the Gateway validates the caller token before every browser operation. CI verifies the official MCP Client, OAuth store logic, CIMD validation and Docker runtime. A real external ChatGPT OAuth authorization session against a deployed HTTPS endpoint has not yet been completed; no production deployment is claimed.
 
 ## 1. Decision
 
-Use PostgreSQL as the durable identity and authorization store. The Gateway is the OAuth 2.1 Authorization Server and the authority for browser-session ownership. The `lixh-browser-mcp-server` is an independently deployable MCP protocol adapter. It validates each caller token through the Gateway before protocol handling, forwards the original token for every tool operation, and does not own browser business logic or token persistence.
+Use PostgreSQL as the durable identity and authorization store. The Gateway is the OAuth 2.1 Authorization Server and the authority for browser-session ownership. The `lixh-browser-mcp-server` is an independently deployable MCP protocol adapter. It exposes tool metadata anonymously, declares per-tool OAuth security schemes, validates the caller token through Gateway at each tool invocation, forwards the original token for browser operations, and does not own browser business logic or token persistence.
 
 The Console password login is a first-party Gateway session mechanism only. It is not an OAuth grant and must not be accepted by MCP endpoints.
 
@@ -15,12 +15,12 @@ The Console password login is a first-party Gateway session mechanism only. It i
 - **Console**: browser-based first-party UI. Uses a Gateway-managed HttpOnly, SameSite=Strict cookie; Secure is enabled for HTTPS deployments. It never receives Worker credentials or OAuth client secrets after the one-time registration response.
 - **Gateway**: authenticates users, manages OAuth Client registrations and Consent, issues and revokes OAuth tokens, validates delegated identity/scope/audience, enforces user ownership, and is the only component that can call the Worker.
 - **Worker**: accepts only the Gateway-to-Worker service credential. It does not authenticate end users or OAuth clients.
-- **MCP Server**: independent SDK v2 Streamable HTTP adapter, stateless per request. It requires a Bearer token, validates it against the Gateway's exact configured audience before MCP handling, forwards it unchanged for every tool call and never accepts caller-supplied user identity or Worker credentials.
+- **MCP Server**: independent SDK v2 Streamable HTTP adapter, stateless per request. It permits protocol discovery without a token; every tool declares its required OAuth scope. Tool calls validate the caller token through Gateway and return `_meta["mcp/www_authenticate"]` when authorization is missing or insufficient. The original token is forwarded unchanged for browser operations.
 - **PostgreSQL**: durable source of truth for users, client registrations, Consent, pending authorization requests, login sessions, authorization codes, access/refresh tokens, browser-session ownership and security audit events.
 
 ## 3. OAuth protocol profile
 
-The initial delegated-user grant is Authorization Code with PKCE S256. Dynamic Client Registration is disabled. Administrators can pre-register OAuth Clients through Gateway APIs; optional CIMD support can be enabled for an exact HTTPS hostname allowlist. CIMD documents create public clients with only the configured resource audience and server-supported scopes.
+The initial delegated-user grant is Authorization Code with PKCE S256. Dynamic Client Registration is disabled. Administrators can pre-register OAuth Clients through Gateway APIs; optional CIMD support can be enabled for an exact HTTPS hostname allowlist. CIMD documents create public clients with only the configured resource audience and server-supported scopes. `authorization_response_iss_parameter_supported` is false; clients must use callback-specific redirect URIs and matching callback-specific Client ID Metadata Documents.
 
 ### Implemented
 
@@ -43,13 +43,17 @@ The initial delegated-user grant is Authorization Code with PKCE S256. Dynamic C
 - Path-specific Protected Resource metadata at `/.well-known/oauth-protected-resource/{resource-path}`.
 - Gateway token validation endpoint `GET /api/oauth/validate`, bound to the configured resource audience.
 - Independent MCP SDK v2 adapter using the 2026-07-28 protocol and stateless Streamable HTTP request handling.
+- Per-tool OAuth `securitySchemes` and MCP `mcp/www_authenticate` challenges, allowing ChatGPT to discover tools before authorization and open its OAuth linking flow on a protected tool call.
+- Allowlisted CIMD support for ChatGPT client metadata documents. The Gateway only fetches HTTPS metadata from explicitly configured hostnames, rejects redirects, applies a 5-second timeout and 16 KiB response cap, and only accepts public-client `none` authentication.
 - Anonymous MCP tool discovery with per-tool OAuth `securitySchemes`; tool invocation validates the caller token through Gateway and returns `_meta["mcp/www_authenticate"]` for ChatGPT authorization UI.
 - Original-token delegation for each browser tool; Gateway re-enforces route-specific scopes and session ownership.
 - Per-operation scope enforcement remains centralized in Gateway browser routes.
 
 ### Remaining verification
 
-- Complete a real external MCP client authorization/consent session against a deployed HTTPS endpoint; CI currently validates the official SDK client against the in-process HTTP handler and validates the Docker runtime separately.
+- Complete a real ChatGPT connection using CIMD against a deployed HTTPS endpoint, including Console login, Consent, Authorization Code + PKCE, `offline_access` refresh, tool discovery, tool call, revocation and reconnect.
+- Verify the production reverse proxy routes `/api/*`, `/oauth/*`, both OAuth discovery paths and `/mcp` to their correct services under one HTTPS origin.
+- Decide whether to add Authorization Response Issuer (`iss`) support to enable ChatGPT's stable redirect URI; the current implementation intentionally uses callback-specific redirect URIs.
 - Expand OAuth negative and concurrency coverage, including code replay, refresh-token family replay, simultaneous token use, expiry boundaries and revocation races.
 - Complete an independent security review and deployment backup/restore exercise.
 
