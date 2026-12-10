@@ -55,15 +55,26 @@ The first Gateway startup against an empty database creates the administrator wi
 - Session ownership and OAuth grants survive Gateway restarts.
 - Session ownership is checked against the authenticated database user on every session-specific route.
 - Login/logout and state-changing browser/administrator requests require same-origin checks.
-- Cookies are HttpOnly, SameSite=Strict, expiring, and Secure when HTTPS is enabled.
+- Cookies are HttpOnly, SameSite=Lax, expiring, and Secure when HTTPS is enabled. Lax permits the existing login session on a top-level OAuth authorization redirect; state-changing API requests still enforce same-origin checks.
 - Worker credentials are sent only from Gateway to Worker and are never returned to Console or OAuth Clients.
 - Login failure throttling remains in-memory and per remote IP; it resets on Gateway restart.
 
 ## Explicit limitations
 
 - OAuth discovery metadata and Gateway Bearer Resource Server enforcement are implemented.
-- The independent `lixh-browser-mcp-server` adapter is implemented as a separate Compose service; complete production-client OAuth interoperability and protocol conformance testing remain outstanding.
+- The independent `lixh-browser-mcp-server` adapter is implemented as a separate Compose service. Official SDK protocol tests and a cross-service Gateway-to-MCP OAuth integration test pass; real ChatGPT onboarding against a deployed HTTPS endpoint remains outstanding.
 - Backup/restore verification, MFA, password reset, full user-management UI and durable login-rate-limit state remain future work.
 - Worker browser processes are in-memory. A Worker restart terminates browser sessions; the Gateway reconciles stale ownership when it next lists sessions.
+
+## Integration testing
+
+The Gateway integration suite starts a real Gateway process and a real MCP Server process against PostgreSQL with a mock Worker. It exercises the PKCE authorization flow, anonymous MCP discovery, OAuth-backed session creation and listing, durable ownership, and missing/invalid-token challenges. Install MCP dependencies before running the Gateway suite:
+
+```sh
+cd cloud/mcp && npm install
+cd ../gateway && npm install && npm test
+```
+
+The Gateway integration test requires `LIXH_BROWSER_DATABASE_URL`; the CI workflow provisions PostgreSQL and installs both packages.
 
 Do not expose the Worker or Gateway directly to the public internet. Deploy behind HTTPS and a trusted reverse proxy.

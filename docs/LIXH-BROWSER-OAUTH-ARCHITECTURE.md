@@ -45,6 +45,7 @@ The initial delegated-user grant is Authorization Code with PKCE S256. Dynamic C
 - Independent MCP SDK v2 adapter using the 2026-07-28 protocol and stateless Streamable HTTP request handling.
 - Per-tool OAuth `securitySchemes` and MCP `mcp/www_authenticate` challenges, allowing ChatGPT to discover tools before authorization and open its OAuth linking flow on a protected tool call.
 - Allowlisted CIMD support for ChatGPT client metadata documents. The Gateway only fetches HTTPS metadata from explicitly configured hostnames, rejects redirects, applies a 5-second timeout and 16 KiB response cap, and only accepts public-client `none` authentication.
+- Cross-service integration coverage starts the real Gateway and MCP Node processes against PostgreSQL and a mock Worker; it completes the PKCE token flow, discovers tools anonymously, creates and lists a user-owned browser session through MCP, and checks missing/invalid-token OAuth challenges.
 - Anonymous MCP tool discovery with per-tool OAuth `securitySchemes`; tool invocation validates the caller token through Gateway and returns `_meta["mcp/www_authenticate"]` for ChatGPT authorization UI.
 - Original-token delegation for each browser tool; Gateway re-enforces route-specific scopes and session ownership.
 - Per-operation scope enforcement remains centralized in Gateway browser routes.

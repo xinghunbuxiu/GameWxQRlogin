@@ -23,7 +23,7 @@ The MCP service is stateless across HTTP requests and uses the SDK v2 per-reques
 - `lixh_browser_list_sessions`
 - `lixh_browser_create_session`
 - `lixh_browser_navigate`
-- `lixh_browser_back` / `lixh_browser_forward`
+- `lixh_browser_go_back` / `lixh_browser_go_forward`
 - `lixh_browser_list_tabs` / `lixh_browser_create_tab`
 - `lixh_browser_activate_tab` / `lixh_browser_close_tab`
 - `lixh_browser_perform_action`
@@ -40,3 +40,5 @@ npm install
 npm test
 npm start
 ```
+
+The Gateway test suite also launches this service as a child process to verify the full OAuth-to-MCP path. For that cross-service test, install dependencies in both `cloud/mcp` and `cloud/gateway`; PostgreSQL is required for the Gateway integration suite.
