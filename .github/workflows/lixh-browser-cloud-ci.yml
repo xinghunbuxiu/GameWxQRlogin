@@ -137,27 +137,59 @@ jobs:
           }
           if (!mcpReady) throw new Error("MCP adapter did not become ready");
 
-          const invalidBearer = await fetch("http://mcp:4320/mcp", {
-            method: "POST",
-            headers: {
+          const mcpEndpoint = "http://mcp:4320/mcp";
+          const mcpRpc = async (id, method, params, token) => {
+            const headers = {
               "content-type": "application/json",
-              authorization: "Bearer " + "A".repeat(43)
-            },
-            body: JSON.stringify({
-              jsonrpc: "2.0", id: 1, method: "initialize",
-              params: { protocolVersion: "2026-07-28", capabilities: {}, clientInfo: { name: "ci", version: "1.0.0" } }
-            })
+              accept: "application/json, text/event-stream"
+            };
+            if (method !== "initialize") headers["MCP-Protocol-Version"] = "2025-11-25";
+            if (token) headers.authorization = "Bearer " + token;
+            const response = await fetch(mcpEndpoint, {
+              method: "POST",
+              headers,
+              body: JSON.stringify({ jsonrpc: "2.0", id, method, params })
+            });
+            if (!response.ok) throw new Error("MCP " + method + " failed with HTTP " + response.status);
+            const payload = await response.json();
+            if (payload.error) throw new Error("MCP " + method + " returned " + JSON.stringify(payload.error));
+            return { response, payload };
+          };
+          const initialized = await mcpRpc(1, "initialize", {
+            protocolVersion: "2025-11-25",
+            capabilities: {},
+            clientInfo: { name: "lixh-deployment-smoke", version: "1.0.0" }
           });
-          if (invalidBearer.status !== 401) throw new Error("MCP adapter accepted an invalid OAuth bearer token");
-
-          const mcpChallenge = await fetch("http://mcp:4320/mcp", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: "{}"
+          if (!initialized.payload.result?.serverInfo) throw new Error("MCP initialization did not return server metadata");
+          const mcpSessionId = initialized.response.headers.get("mcp-session-id");
+          const listRequest = await mcpRpc(2, "tools/list", {}, undefined);
+          const listedTools = listRequest.payload.result?.tools;
+          if (!Array.isArray(listedTools) || listedTools.length !== 13) {
+            throw new Error("MCP anonymous tool discovery did not return all 13 tools");
+          }
+          const listSessionsTool = listedTools.find(tool => tool.name === "lixh_browser_list_sessions");
+          if (!listSessionsTool?._meta?.securitySchemes?.some(scheme =>
+            scheme.type === "oauth2" && scheme.scopes?.includes("browser.sessions.read"))) {
+            throw new Error("MCP read tool did not publish its OAuth security scheme");
+          }
+          const unauthenticatedCall = await mcpRpc(3, "tools/call", {
+            name: "lixh_browser_list_sessions",
+            arguments: {}
           });
-          if (mcpChallenge.status !== 401 ||
-              !mcpChallenge.headers.get("www-authenticate")?.includes("/.well-known/oauth-protected-resource/mcp")) {
-            throw new Error("MCP endpoint did not enforce OAuth bearer authentication and advertise resource metadata");
+          const unauthenticatedResult = unauthenticatedCall.payload.result;
+          if (!unauthenticatedResult?.isError ||
+              !unauthenticatedResult._meta?.["mcp/www_authenticate"]?.some(value =>
+                value.includes("resource_metadata=") && value.includes('error="invalid_token"'))) {
+            throw new Error("Unauthenticated MCP tool call did not return the OAuth linking challenge");
+          }
+          const invalidTokenCall = await mcpRpc(4, "tools/call", {
+            name: "lixh_browser_list_sessions",
+            arguments: {}
+          }, "A".repeat(43));
+          if (!invalidTokenCall.payload.result?.isError ||
+              !invalidTokenCall.payload.result._meta?.["mcp/www_authenticate"]?.some(value =>
+                value.includes('error="invalid_token"'))) {
+            throw new Error("MCP tool call did not reject an invalid OAuth token");
           }
 
           const directEgress = await fetch("https://example.com/", {
