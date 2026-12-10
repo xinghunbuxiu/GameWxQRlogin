@@ -312,7 +312,7 @@ jobs:
         with:
           node-version: 22
       - name: Install MCP runtime for Gateway-to-MCP integration test
-        run: npm ci --no-audit --no-fund
+        run: npm install --no-audit --no-fund
         working-directory: cloud/mcp
       - run: npm install --no-audit --no-fund
       - run: node --check src/index.mjs
