@@ -30,7 +30,7 @@ jobs:
   deployment-config:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Validate Compose configuration
         env:
           LIXH_BROWSER_DATABASE_PASSWORD: ci-database-password-not-for-production
@@ -84,7 +84,7 @@ jobs:
       LIXH_BROWSER_RESOURCE_AUDIENCE: https://browser.example.com/mcp
       LIXH_BROWSER_OAUTH_ISSUER: https://browser.example.com
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build and start isolated Docker stack
         run: docker compose -f cloud/deploy/compose.yaml up --build -d
       - name: Verify direct egress is blocked and both browser engines use the proxy
@@ -205,8 +205,8 @@ jobs:
       run:
         working-directory: cloud/worker
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -228,8 +228,8 @@ jobs:
       run:
         working-directory: cloud/console
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -243,8 +243,8 @@ jobs:
       run:
         working-directory: cloud/mcp
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: npm install --no-audit --no-fund
@@ -273,8 +273,8 @@ jobs:
       run:
         working-directory: cloud/gateway
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: npm install --no-audit --no-fund
