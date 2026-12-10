@@ -2,7 +2,7 @@
 
 Date: 2026-12-09
 
-Status: PostgreSQL identity, administrator-managed OAuth Clients, user-bound Consent, Authorization Code + PKCE S256, token exchange, refresh rotation and revocation are implemented and CI-tested. OAuth discovery metadata, Gateway Bearer Resource Server enforcement and an independent MCP SDK v2 adapter are implemented. CI verification is in progress; production interoperability and full protocol conformance remain open.
+Status: PostgreSQL identity, administrator-managed OAuth Clients, user-bound Consent, Authorization Code + PKCE S256, token exchange, refresh rotation and revocation are implemented and CI-tested. OAuth discovery metadata, Gateway Bearer Resource Server enforcement and the independent MCP SDK v2 adapter are implemented. Latest HEAD `0caeae8178ff7f849b9b01ecda02990532fdb95e` passed both Push run #296 and PR run #297: all six CI jobs passed; MCP tests 19/19 and Gateway tests 10/10 passed. External MCP client onboarding, broader protocol conformance and independent security review remain open.
 
 ## 1. Decision
 
@@ -48,10 +48,11 @@ The initial delegated-user grant is Authorization Code with PKCE S256. Dynamic C
 
 ### Remaining verification
 
-- Full external MCP client interoperability and protocol conformance suite.
-- Broader OAuth negative, concurrency and independent security-review coverage.
+- Complete a real external MCP client authorization/consent session against a deployed HTTPS endpoint; CI currently validates the official SDK client against the in-process HTTP handler and validates the Docker runtime separately.
+- Expand OAuth negative and concurrency coverage, including code replay, refresh-token family replay, simultaneous token use, expiry boundaries and revocation races.
+- Complete an independent security review and deployment backup/restore exercise.
 
-Do not claim full OAuth 2.1 interoperability until the remaining protocol and security gates pass. No implicit grant, password grant, Resource Owner Password Credentials, wildcard redirects, open redirectors or bearer tokens in URLs.
+Do not claim full external OAuth 2.1 / MCP interoperability until the remaining protocol and security gates pass. No implicit grant, password grant, Resource Owner Password Credentials, wildcard redirects, open redirectors or bearer tokens in URLs.
 
 ## 4. Resource and scope model
 
@@ -96,10 +97,10 @@ Implemented: independent MCP adapter with per-request bearer prevalidation and G
 
 ## 8. Implementation sequence and acceptance gates
 
-1. **Persistence and identity**: implemented; continue backup/restore, MFA and durable rate-limit hardening.
-2. **OAuth Client registry and Authorization Server core**: implemented for registration, authorization, Consent, Authorization Code + PKCE S256, token exchange, refresh rotation and revocation. Remaining: discovery metadata and broader negative/concurrency tests.
-3. **Resource authorization**: token repository validation exists. Next: protected Gateway validation/delegation interface and per-operation scope enforcement.
-4. **MCP Server**: independent package/image/release; protected-resource metadata, bearer validation, scope mapping and Gateway delegation.
-5. **Security verification**: cross-user/session isolation, cross-Client denial, wrong-audience denial, code replay, PKCE downgrade, redirect mismatch, refresh reuse, revoked token, expiry, restart and concurrency tests.
+1. **Persistence and identity**: implemented and CI-tested; remaining hardening includes backup/restore verification, MFA and durable rate-limit state.
+2. **OAuth Client registry and Authorization Server core**: registration, authorization, Consent, Authorization Code + PKCE S256, token exchange, refresh rotation, revocation and discovery metadata are implemented and CI-tested. Broader negative/concurrency tests remain.
+3. **Resource authorization**: Gateway protected-resource metadata, audience-bound token validation and per-operation scope enforcement are implemented and CI-tested.
+4. **MCP Server**: independent package and container service, protected-resource challenge, pre-protocol Bearer validation, official SDK v2 Streamable HTTP handling and Gateway delegation are implemented and CI-tested. External client onboarding remains.
+5. **Security verification**: core user/session isolation, wrong-audience denial, client state, PKCE, token rotation/revocation and restart persistence have automated coverage. Expand cross-user and cross-client adversarial cases, code/refresh replay races, expiry boundaries and independent review.
 
 No phase may be described as complete until its implementation and automated tests pass. Do not claim production-ready multi-user MCP interoperability until the CI, external client and security conformance gates pass.
