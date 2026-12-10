@@ -18,11 +18,11 @@ const actionSchema = z.discriminatedUnion("type", [
 function textResult(data) {
   return { content: [{ type: "text", text: JSON.stringify(data) }] };
 }
-function authError(authChallenge, error, description) {
+function authError(authChallenge, error, description, requiredScope) {
   return {
     ...textResult({ error: description }),
     isError: true,
-    _meta: { "mcp/www_authenticate": [`${authChallenge}, error="${error}", error_description="${description}"`] }
+    _meta: { "mcp/www_authenticate": [`${authChallenge}, scope="${requiredScope}", error="${error}", error_description="${description}"`] }
   };
 }
 
@@ -32,10 +32,10 @@ function register(server, name, description, inputSchema, requiredScope, invoke,
     inputSchema: z.object(inputSchema),
     _meta: { securitySchemes: [{ type: "oauth2", scopes: [requiredScope] }] }
   }, async args => {
-    if (!token) return authError(authChallenge, "invalid_token", "Connect or reauthorize your Lixh Browser account.");
+    if (!token) return authError(authChallenge, "invalid_token", "Connect or reauthorize your Lixh Browser account.", requiredScope);
     try {
       const principal = await gateway.validateToken(token);
-      if (!principal.active || !principal.scopes?.includes(requiredScope)) return authError(authChallenge, "insufficient_scope", "The linked account has not granted the required browser permission.");
+      if (!principal.active || !principal.scopes?.includes(requiredScope)) return authError(authChallenge, "insufficient_scope", "The linked account has not granted the required browser permission.", requiredScope);
       const result = await invoke(args);
       if (result?.kind === "image") return { content: [{ type: "image", data: result.data.toString("base64"), mimeType: result.mimeType }] };
       return textResult(result?.data ?? result);

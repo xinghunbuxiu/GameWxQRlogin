@@ -211,7 +211,7 @@ jobs:
           const unauthenticatedResult = unauthenticatedCall.payload.result;
           if (!unauthenticatedResult?.isError ||
               !unauthenticatedResult._meta?.["mcp/www_authenticate"]?.some(value =>
-                value.includes("resource_metadata=") && value.includes('error="invalid_token"'))) {
+                value.includes("resource_metadata=") && value.includes('scope="browser.sessions.read"') && value.includes('error="invalid_token"'))) {
             throw new Error("Unauthenticated MCP tool call did not return the OAuth linking challenge");
           }
           const invalidTokenCall = await mcpRpc(4, "tools/call", {

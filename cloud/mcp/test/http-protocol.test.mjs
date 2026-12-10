@@ -88,7 +88,7 @@ test("serves anonymous HTTP discovery and returns a tool-level OAuth challenge",
     const result = await client.callTool({ name: "lixh_browser_list_sessions", arguments: {} });
     assert.equal(result.isError, true);
     assert.match(result._meta["mcp/www_authenticate"][0], /resource_metadata=/);
-    assert.match(result._meta["mcp/www_authenticate"][0], /error="invalid_token"/);
+    assert.match(result._meta["mcp/www_authenticate"][0], /scope="browser.sessions.read".*error="invalid_token"/);
     assert.equal(gatewayCalls, 0);
   } finally {
     await client.close();
