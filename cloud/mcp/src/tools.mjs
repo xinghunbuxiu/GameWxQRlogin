@@ -18,82 +18,98 @@ const actionSchema = z.discriminatedUnion("type", [
 function textResult(data) {
   return { content: [{ type: "text", text: JSON.stringify(data) }] };
 }
-function register(server, name, description, inputSchema, invoke) {
-  server.registerTool(name, { description, inputSchema: z.object(inputSchema) }, async args => {
+function authError(authChallenge, error, description) {
+  return {
+    ...textResult({ error: description }),
+    isError: true,
+    _meta: { "mcp/www_authenticate": [`${authChallenge}, error="${error}", error_description="${description}"`] }
+  };
+}
+
+function register(server, name, description, inputSchema, requiredScope, invoke, gateway, token, authChallenge) {
+  server.registerTool(name, {
+    description,
+    inputSchema: z.object(inputSchema),
+    _meta: { securitySchemes: [{ type: "oauth2", scopes: [requiredScope] }] }
+  }, async args => {
+    if (!token) return authError(authChallenge, "invalid_token", "Connect or reauthorize your Lixh Browser account.");
     try {
+      const principal = await gateway.validateToken(token);
+      if (!principal.active || !principal.scopes?.includes(requiredScope)) return authError(authChallenge, "insufficient_scope", "The linked account has not granted the required browser permission.");
       const result = await invoke(args);
-      if (result?.kind === "image") {
-        return { content: [{ type: "image", data: result.data.toString("base64"), mimeType: result.mimeType }] };
-      }
+      if (result?.kind === "image") return { content: [{ type: "image", data: result.data.toString("base64"), mimeType: result.mimeType }] };
       return textResult(result?.data ?? result);
     } catch (error) {
+      if (error?.status === 401) return authError(authChallenge, "invalid_token", "Connect or reauthorize your Lixh Browser account.");
+      if (error?.status === 403 && error?.oauthError === "insufficient_scope") return authError(authChallenge, "insufficient_scope", "The linked account has not granted the required browser permission.");
       return { ...textResult({ error: error instanceof Error ? error.message : "Browser operation failed" }), isError: true };
     }
   });
 }
 
-export function registerBrowserTools(server, gateway, token) {
+export function registerBrowserTools(server, gateway, token, authChallenge) {
   const call = (path, method = "GET", body) => gateway.request({ token, path, method, body });
   const sessionPath = id => `/api/lixh-browser/sessions/${id}`;
+  const registerTool = (name, description, schema, scope, invoke) => register(server, name, description, schema, scope, invoke, gateway, token, authChallenge);
 
-  register(server, "lixh_browser_list_sessions",
+  registerTool("lixh_browser_list_sessions",
     "List browser sessions owned by the authenticated OAuth user.",
-    {}, () => call("/api/lixh-browser/sessions"));
+    {}, "browser.sessions.read", () => call("/api/lixh-browser/sessions"));
 
-  register(server, "lixh_browser_create_session",
+  registerTool("lixh_browser_create_session",
     "Create an isolated Android (Chromium) or iPhone (WebKit) browser session for the authenticated user.",
-    { profile: z.enum(["android", "iphone"]) },
+    { profile: z.enum(["android", "iphone"]) }, "browser.sessions.create",
     ({ profile }) => call("/api/lixh-browser/sessions", "POST", { profile }));
 
-  register(server, "lixh_browser_navigate",
+  registerTool("lixh_browser_navigate",
     "Navigate the active tab in one of your browser sessions to an HTTP or HTTPS URL.",
     { session_id: sessionId, url: z.string().url().max(2048).refine(value => ["http:", "https:"].includes(new URL(value).protocol), "Only HTTP(S) URLs are supported") },
-    ({ session_id, url }) => call(sessionPath(session_id), "POST", { url }));
+    "browser.sessions.control", ({ session_id, url }) => call(sessionPath(session_id), "POST", { url }));
 
   for (const direction of ["back", "forward"]) {
-    register(server, `lixh_browser_${direction}`,
+    registerTool(`lixh_browser_${direction}`,
       `Navigate the active tab ${direction} in browser history.`,
-      { session_id: sessionId },
+      { session_id: sessionId }, "browser.sessions.control",
       ({ session_id }) => call(`${sessionPath(session_id)}/${direction}`, "POST"));
   }
 
-  register(server, "lixh_browser_list_tabs",
+  registerTool("lixh_browser_list_tabs",
     "List tabs in one of your browser sessions.",
-    { session_id: sessionId },
+    { session_id: sessionId }, "browser.sessions.read",
     ({ session_id }) => call(`${sessionPath(session_id)}/tabs`));
 
-  register(server, "lixh_browser_create_tab",
+  registerTool("lixh_browser_create_tab",
     "Create a new blank tab and make it active.",
-    { session_id: sessionId },
+    { session_id: sessionId }, "browser.sessions.control",
     ({ session_id }) => call(`${sessionPath(session_id)}/tabs`, "POST"));
 
-  register(server, "lixh_browser_activate_tab",
+  registerTool("lixh_browser_activate_tab",
     "Activate one of your existing tabs.",
-    { session_id: sessionId, tab_id: tabId },
+    { session_id: sessionId, tab_id: tabId }, "browser.sessions.control",
     ({ session_id, tab_id }) => call(`${sessionPath(session_id)}/tabs/${tab_id}/activate`, "POST"));
 
-  register(server, "lixh_browser_close_tab",
+  registerTool("lixh_browser_close_tab",
     "Close one of your tabs. The last remaining tab cannot be closed.",
-    { session_id: sessionId, tab_id: tabId },
+    { session_id: sessionId, tab_id: tabId }, "browser.sessions.control",
     ({ session_id, tab_id }) => call(`${sessionPath(session_id)}/tabs/${tab_id}/close`, "POST"));
 
-  register(server, "lixh_browser_perform_action",
+  registerTool("lixh_browser_perform_action",
     "Perform a validated browser interaction in the active tab. Supported actions: click, fill, type, scroll, wait, select, press, click_at, drag and wheel.",
-    { session_id: sessionId, action: actionSchema },
+    { session_id: sessionId, action: actionSchema }, "browser.sessions.control",
     ({ session_id, action }) => call(`${sessionPath(session_id)}/actions`, "POST", action));
 
-  register(server, "lixh_browser_list_events",
+  registerTool("lixh_browser_list_events",
     "Read the bounded event timeline for one of your browser sessions.",
-    { session_id: sessionId },
+    { session_id: sessionId }, "browser.sessions.read",
     ({ session_id }) => call(`${sessionPath(session_id)}/events`));
 
-  register(server, "lixh_browser_screenshot",
+  registerTool("lixh_browser_screenshot",
     "Capture the current viewport of your active browser tab.",
-    { session_id: sessionId },
+    { session_id: sessionId }, "browser.sessions.read",
     ({ session_id }) => call(`${sessionPath(session_id)}/screenshot`));
 
-  register(server, "lixh_browser_close_session",
+  registerTool("lixh_browser_close_session",
     "Close one of your browser sessions and release its runtime resources.",
-    { session_id: sessionId },
+    { session_id: sessionId }, "browser.sessions.close",
     ({ session_id }) => call(`${sessionPath(session_id)}/close`, "POST"));
 }

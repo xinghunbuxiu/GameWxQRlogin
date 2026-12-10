@@ -8,7 +8,16 @@ const sessionId = "123e4567-e89b-42d3-a456-426614174000";
 const tabId = "123e4567-e89b-42d3-a456-426614174001";
 
 async function connectedClient(gateway) {
-  const server = createMcpServer({ gateway, accessToken });
+  const server = createMcpServer({
+    gateway: {
+      async validateToken() {
+        return { active: true, scopes: ["browser.sessions.read", "browser.sessions.create", "browser.sessions.control", "browser.sessions.close"] };
+      },
+      ...gateway
+    },
+    accessToken,
+    authChallenge: 'Bearer resource_metadata="https://browser.example/.well-known/oauth-protected-resource/mcp"'
+  });
   const client = new Client({ name: "lixh-mcp-test-client", version: "1.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
@@ -123,6 +132,42 @@ test("rejects non-HTTP navigation schemes before reaching Gateway", async () => 
     });
     assert.equal(result.isError, true);
     assert.equal(called, false);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
+test("allows anonymous tool discovery and returns the OAuth challenge from tool calls", async () => {
+  let gatewayCalls = 0;
+  const gateway = {
+    async validateToken() {
+      gatewayCalls++;
+      const error = new Error("invalid token");
+      error.status = 401;
+      throw error;
+    },
+    async request() {
+      gatewayCalls++;
+      return { kind: "json", data: {} };
+    }
+  };
+  const server = createMcpServer({
+    gateway,
+    accessToken: null,
+    authChallenge: 'Bearer resource_metadata="https://browser.example/.well-known/oauth-protected-resource/mcp"'
+  });
+  const client = new Client({ name: "lixh-anonymous-test", version: "1.0.0" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  try {
+    const listed = await client.listTools();
+    assert.equal(listed.tools.length, 13);
+    const result = await client.callTool({ name: "lixh_browser_list_sessions", arguments: {} });
+    assert.equal(result.isError, true);
+    assert.match(result._meta["mcp/www_authenticate"][0], /error="invalid_token"/);
+    assert.equal(gatewayCalls, 0);
   } finally {
     await client.close();
     await server.close();

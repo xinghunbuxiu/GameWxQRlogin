@@ -43,7 +43,8 @@ The initial delegated-user grant is Authorization Code with PKCE S256. Dynamic C
 - Path-specific Protected Resource metadata at `/.well-known/oauth-protected-resource/{resource-path}`.
 - Gateway token validation endpoint `GET /api/oauth/validate`, bound to the configured resource audience.
 - Independent MCP SDK v2 adapter using the 2026-07-28 protocol and stateless Streamable HTTP request handling.
-- MCP bearer validation before initialization/tool discovery and original-token delegation for each browser tool.
+- Anonymous MCP tool discovery with per-tool OAuth `securitySchemes`; tool invocation validates the caller token through Gateway and returns `_meta["mcp/www_authenticate"]` for ChatGPT authorization UI.
+- Original-token delegation for each browser tool; Gateway re-enforces route-specific scopes and session ownership.
 - Per-operation scope enforcement remains centralized in Gateway browser routes.
 
 ### Remaining verification

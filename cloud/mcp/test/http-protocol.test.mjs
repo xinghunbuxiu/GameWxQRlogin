@@ -9,6 +9,10 @@ const accessToken = "C".repeat(43);
 test("serves tools over real Streamable HTTP using the official MCP client", async () => {
   const calls = [];
   const gateway = {
+    async validateToken(token) {
+      assert.equal(token, accessToken);
+      return { active: true, scopes: ["browser.sessions.read"] };
+    },
     async request(input) {
       calls.push(input);
       return { kind: "json", data: { sessions: [] } };
@@ -33,6 +37,8 @@ test("serves tools over real Streamable HTTP using the official MCP client", asy
     await client.connect(transport);
     const tools = await client.listTools();
     assert.equal(tools.tools.length, 13);
+    const listTool = tools.tools.find(tool => tool.name === "lixh_browser_list_sessions");
+    assert.deepEqual(listTool._meta.securitySchemes, [{ type: "oauth2", scopes: ["browser.sessions.read"] }]);
     const result = await client.callTool({ name: "lixh_browser_list_sessions", arguments: {} });
     assert.equal(result.isError, undefined);
     assert.deepEqual(JSON.parse(result.content[0].text), { sessions: [] });

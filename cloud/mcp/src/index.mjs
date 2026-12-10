@@ -26,8 +26,8 @@ function bearerToken(value) {
 
 const mcpHandler = createMcpHandler(({ requestInfo }) => {
   const accessToken = bearerToken(requestInfo.headers.get("authorization"));
-  if (!accessToken) throw new Error("Bearer token required");
-  return createMcpServer({ gateway, accessToken });
+  const authChallenge = `Bearer resource_metadata="${config.metadataUrl}"`;
+  return createMcpServer({ gateway, accessToken, authChallenge });
 }, {
   responseMode: "auto"
 });
@@ -44,12 +44,6 @@ const server = createServer(async (req, res) => {
     return res.end();
   }
 
-  const token = bearerToken(req.headers.authorization);
-  if (!token) {
-    return sendJson(res, 401, { error: "Bearer token required" }, {
-      "www-authenticate": `Bearer resource_metadata="${config.metadataUrl}"`
-    });
-  }
   const origin = req.headers.origin;
   if (origin) {
     try {
@@ -59,16 +53,6 @@ const server = createServer(async (req, res) => {
     } catch {
       return sendJson(res, 403, { error: "invalid Origin header" });
     }
-  }
-  try {
-    await gateway.validateToken(token);
-  } catch (error) {
-    if (error.status === 401) {
-      return sendJson(res, 401, { error: "invalid_token" }, {
-        "www-authenticate": `Bearer error="invalid_token", resource_metadata="${config.metadataUrl}"`
-      });
-    }
-    return sendJson(res, 503, { error: "authorization service unavailable" });
   }
   try {
     await nodeHandler(req, res);
