@@ -31,6 +31,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: recursive
       - name: Validate Compose configuration
         env:
           LIXH_BROWSER_DATABASE_PASSWORD: ci-database-password-not-for-production
@@ -86,6 +88,8 @@ jobs:
       LIXH_BROWSER_OAUTH_CIMD_ALLOWED_HOSTS: chatgpt.com
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: recursive
       - name: Build and start isolated Docker stack
         run: docker compose -f cloud/deploy/compose.yaml up --build -d
       - name: Verify direct egress is blocked and both browser engines use the proxy
@@ -270,6 +274,8 @@ jobs:
         working-directory: cloud/worker
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: recursive
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -293,6 +299,8 @@ jobs:
         working-directory: cloud/console
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: recursive
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -308,6 +316,8 @@ jobs:
         working-directory: cloud/mcp
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: recursive
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -338,6 +348,8 @@ jobs:
         working-directory: cloud/gateway
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: recursive
       - uses: actions/setup-node@v7
         with:
           node-version: 22

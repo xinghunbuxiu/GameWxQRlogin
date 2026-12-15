@@ -1,0 +1,3 @@
+[submodule "cloud/mcp"]
+	path = cloud/mcp
+	url = https://github.com/xinghunbuxiu/browser-mcp.git
